@@ -14,10 +14,13 @@ Plataforma SaaS em Node.js e TypeScript para descoberta autônoma de vagas, aná
 ## Configuração
 
 1. Copie `.env.example` para `.env.local`.
-2. Crie um projeto Supabase e configure URL e chave publishable.
-3. Execute a migration `supabase/migrations/20261206000000_foundation.sql` no SQL Editor.
-4. Configure um projeto Inngest e forneça a chave de assinatura.
+2. Selecione ou crie um projeto Supabase e configure a URL e a chave publishable.
+3. Execute as migrations em ordem no SQL Editor:
+   - `supabase/migrations/20261206000000_foundation.sql`
+   - `supabase/migrations/20261206010000_resume_intelligence.sql`
+4. Configure as chaves do Inngest para processamento em segundo plano.
 5. Instale as dependências com `npm install`.
+6. Consulte [`INTEGRATION_SETUP.md`](./INTEGRATION_SETUP.md) para detalhes de Auth, Storage, RLS e integrações.
 
 As credenciais externas não são incluídas no projeto.
 
@@ -61,6 +64,27 @@ npm run deploy:vinext
 - Interpretação estruturada pela Groq com schema Zod.
 - Estados reais de processamento, reprocessamento e edição manual.
 - Signed URLs temporárias para acessar os documentos originais.
-- Migration adicional: `supabase/migrations/20261206010000_resume_intelligence.sql`.
+- O link de download usa uma URL assinada válida por 60 segundos.
+- O Inngest executa `resume-process-requested` e recupera tarefas interrompidas a cada 30 minutos.
 
-Sem `GROQ_API_KEY`, a extração continua disponível, mas a interpretação fica pendente e fica registrada na interface.
+### Endpoints de currículos
+
+- `GET /api/resumes` lista os currículos do usuário autenticado.
+- `POST /api/resumes` recebe um PDF ou DOCX no campo `file` de um formulário multipart.
+- `GET /api/resumes/[id]` consulta um currículo próprio.
+- `PATCH /api/resumes/[id]` valida e salva as edições do perfil estruturado.
+- `DELETE /api/resumes/[id]` exclui o currículo e seu arquivo privado.
+- `POST /api/resumes/[id]/process` agenda o processamento pelo Inngest.
+- `GET /api/resumes/[id]/download` redireciona para uma URL assinada temporária.
+
+Todos os endpoints de currículo exigem autenticação e restringem as operações ao usuário proprietário. O binding Cloudflare KV `VINEXT_KV_CACHE` é declarado em `cloudflare.config.ts`.
+
+Sem `GROQ_API_KEY`, a extração continua disponível, mas a interpretação fica pendente e é registrada na interface. A Etapa 2 não usa OpenAI como fallback.
+
+### Testes da Etapa 2
+
+Execute `npm run test`, `npm run lint` e `npm run build:vinext`. Os testes automatizados locais cobrem extração, validação do perfil e regras das migrations; a validação ponta a ponta contra serviços reais exige credenciais configuradas e um endpoint implantado.
+
+## Documentação
+
+Atualize este README no mesmo conjunto de mudanças sempre que um push alterar funcionalidades, configuração ou comandos.
