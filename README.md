@@ -53,3 +53,14 @@ npm run deploy:vinext
 - Inngest: plano gratuito sujeito aos limites publicados pela Inngest.
 - Groq, Brave Search e OpenAI: utilizar apenas quando houver credenciais próprias e cota disponível.
 - Não são realizadas chamadas pagas automaticamente.
+
+## Etapa 2 — currículos
+
+- Upload privado de PDF/DOCX até 10 MB.
+- Extração com `unpdf` e `mammoth`, sem Python.
+- Interpretação estruturada pela Groq com schema Zod.
+- Estados reais de processamento, reprocessamento e edição manual.
+- Signed URLs temporárias para acessar os documentos originais.
+- Migration adicional: `supabase/migrations/20261206010000_resume_intelligence.sql`.
+
+Sem `GROQ_API_KEY`, a extração continua disponível, mas a interpretação fica pendente e fica registrada na interface.

@@ -1,8 +1,16 @@
 import { serve } from "inngest/next";
 import { inngest } from "@/inngest/client";
-import { foundationHeartbeat } from "@/inngest/functions";
+import {
+  foundationHeartbeat,
+  processResumeRequested,
+  recoverInterruptedResumes,
+} from "@/inngest/functions";
 
 export const { GET, POST, PUT } = serve({
   client: inngest,
-  functions: [foundationHeartbeat],
+  functions: [
+    foundationHeartbeat,
+    processResumeRequested,
+    recoverInterruptedResumes,
+  ],
 });

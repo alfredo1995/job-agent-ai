@@ -1,0 +1,117 @@
+import { ResumeProfile, resumeProfileSchema } from "@/modules/resume-intelligence/schemas";
+
+const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+
+function sleep(milliseconds: number) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+export async function extractResumeWithGroq(text: string): Promise<{
+  profile: ResumeProfile;
+  model: string;
+  usage: { promptTokens: number | null; completionTokens: number | null; totalTokens: number | null };
+}> {
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) {
+    throw new Error("GROQ_API_KEY não configurada.");
+  }
+
+  const model = process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile";
+  const prompt = `Você é um analisador de currículos. Extraia exclusivamente informações presentes no texto.
+Não invente nem presuma dados ausentes. Use null para campos individuais desconhecidos.
+Use inferred=true apenas para inferências explícitas claramente sustentadas pelo texto.
+Retorne JSON válido com esta forma:
+{
+ "name": null|string,
+ "professional_summary": null|string,
+ "experiences": [{"company":null|string,"title":null|string,"start_date":null|string,"end_date":null|string,"current":boolean,"description":null|string,"inferred":boolean}],
+ "technical_skills":[{"name":string,"category":"technical","level":null|"beginner"|"intermediate"|"advanced"|"expert","inferred":boolean}],
+ "behavioral_skills":[{"name":string,"category":"behavioral","level":null|"beginner"|"intermediate"|"advanced"|"expert","inferred":boolean}],
+ "education":[{"institution":null|string,"degree":null|string,"field":null|string,"start_date":null|string,"end_date":null|string,"inferred":boolean}],
+ "courses":[{"name":string,"issuer":null|string,"issued_date":null|string,"type":"course","inferred":boolean}],
+ "certifications":[{"name":string,"issuer":null|string,"issued_date":null|string,"type":"certification","inferred":boolean}],
+ "languages":[{"language":string,"proficiency":null|string,"inferred":boolean}],
+ "specific_knowledge":[{"name":string,"category":"specific","level":null|"beginner"|"intermediate"|"advanced"|"expert","inferred":boolean}],
+ "areas_of_expertise":[string],
+ "compatible_roles":[string]
+}
+
+Currículo:
+${text.slice(0, 30_000)}`;
+
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25_000);
+    try {
+      const response = await fetch(GROQ_URL, {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0,
+          response_format: { type: "json_object" },
+          messages: [
+            {
+              role: "system",
+              content: "Responda somente com JSON válido. Não adicione comentários.",
+            },
+            { role: "user", content: prompt },
+          ],
+        }),
+      });
+
+      if (!response.ok) {
+        const retryable = response.status === 429 || response.status >= 500;
+        const errorText = await response.text();
+        if (retryable && attempt < 2) {
+          await sleep(500 * 2 ** attempt);
+          continue;
+        }
+        throw new Error(`Groq HTTP ${response.status}: ${errorText.slice(0, 500)}`);
+      }
+
+      const payload = await response.json() as {
+        choices?: Array<{ message?: { content?: string } }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+      };
+      const content = payload.choices?.[0]?.message?.content;
+      if (!content) {
+        throw new Error("Groq retornou uma resposta sem conteúdo.");
+      }
+
+      const parsed = JSON.parse(content);
+      return {
+        profile: resumeProfileSchema.parse(parsed),
+        model,
+        usage: {
+          promptTokens: payload.usage?.prompt_tokens ?? null,
+          completionTokens: payload.usage?.completion_tokens ?? null,
+          totalTokens: payload.usage?.total_tokens ?? null,
+        },
+      };
+    } catch (error) {
+      lastError = error;
+      if (attempt < 2 && error instanceof SyntaxError) {
+        await sleep(500 * 2 ** attempt);
+        continue;
+      }
+      if (error instanceof DOMException && error.name === "AbortError") {
+        if (attempt < 2) {
+          await sleep(500 * 2 ** attempt);
+          continue;
+        }
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error("Falha ao interpretar currículo.");
+}
