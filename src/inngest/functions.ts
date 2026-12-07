@@ -1,6 +1,11 @@
 import { inngest } from "@/inngest/client";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { processResume } from "@/modules/resume-manager/processing";
+import {
+  discoverJobsScheduled,
+  discoverJobsForUser,
+  matchJobsToResume,
+} from "@/inngest/job-discovery-functions";
 
 export const foundationHeartbeat = inngest.createFunction(
   {
@@ -127,3 +132,5 @@ export const recoverInterruptedResumes = inngest.createFunction(
     });
   },
 );
+
+export { discoverJobsScheduled, discoverJobsForUser, matchJobsToResume };

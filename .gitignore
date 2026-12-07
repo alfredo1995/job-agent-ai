@@ -44,3 +44,8 @@ next-env.d.ts
 /.wrangler/
 .vinext/
 .cloudflare/
+
+# VS Code extension
+apps/vscode/node_modules/
+apps/vscode/out/
+*.vsix

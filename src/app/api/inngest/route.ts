@@ -4,6 +4,9 @@ import {
   foundationHeartbeat,
   processResumeRequested,
   recoverInterruptedResumes,
+  discoverJobsScheduled,
+  discoverJobsForUser,
+  matchJobsToResume,
 } from "@/inngest/functions";
 
 export const { GET, POST, PUT } = serve({
@@ -12,5 +15,8 @@ export const { GET, POST, PUT } = serve({
     foundationHeartbeat,
     processResumeRequested,
     recoverInterruptedResumes,
+    discoverJobsScheduled,
+    discoverJobsForUser,
+    matchJobsToResume,
   ],
 });

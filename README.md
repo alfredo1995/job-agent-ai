@@ -88,3 +88,60 @@ Execute `npm run test`, `npm run lint` e `npm run build:vinext`. Os testes autom
 ## Documentação
 
 Atualize este README no mesmo conjunto de mudanças sempre que um push alterar funcionalidades, configuração ou comandos.
+
+## Etapa 3 — Extensão VS Code (AI Coding Agent)
+
+A extensão `ai-coding-agent` está em `apps/vscode/` e oferece assistência de código com BYOK (Bring Your Own Key).
+
+### Provedores suportados
+
+- OpenRouter (padrão: `openai/gpt-oss-120b`)
+- OpenAI
+- Google Gemini
+- Anthropic
+- Ollama (local, sem chave de API)
+- LM Studio (local, sem chave de API)
+- OpenAI Compatible
+
+### Comandos da paleta
+
+- `AI Coding Agent: Abrir Configurações` — painel webview para definir provedor, modelo, chave de API, temperatura e tokens máximos.
+- `AI Coding Agent: Conversar com a IA` — chat livre com o modelo configurado.
+- `AI Coding Agent: Explicar Código Selecionado` — explica o código selecionado no editor ativo.
+- `AI Coding Agent: Refatorar Código Selecionado` — sugere refatoração para o código selecionado.
+- `AI Coding Agent: Gerar Testes para Código Selecionado` — gera testes unitários para o código selecionado.
+
+### Armazenamento
+
+As chaves de API são armazenadas no cofre de credenciais do VS Code (`context.secrets`), nunca em texto puro. Configurações de provedor e modelo ficam no `workspace configuration` (`ai-coding-agent.*`).
+
+### Gerar o .vsix
+
+```powershell
+# Na raiz do repositório:
+npm run vscode:package
+
+# Ou diretamente no diretório da extensão:
+cd apps/vscode
+npx tsc -p ./tsconfig.json
+npx @vscode/vsce package
+```
+
+O artefato `ai-coding-agent-1.0.0.vsix` será gerado em `apps/vscode/`.
+
+### Instalar no VS Code
+
+```powershell
+code --install-extension apps/vscode/ai-coding-agent-1.0.0.vsix
+```
+
+Ou use a interface do VS Code: `Extensions` → `...` → `Install from VSIX` → selecione o arquivo `.vsix`.
+
+### Desenvolvimento
+
+```powershell
+cd apps/vscode
+npm run typecheck   # tsc --noEmit
+npm run compile     # tsc -p ./tsconfig.json
+npm run package     # compile + vsce package
+```

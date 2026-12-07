@@ -1,0 +1,164 @@
+{
+  "name": "ai-coding-agent",
+  "displayName": "AI Coding Agent",
+  "description": "AI-powered coding assistant with BYOK support for OpenRouter, OpenAI, Google Gemini, Anthropic, Ollama, LM Studio, and OpenAI Compatible models.",
+  "version": "1.0.0",
+  "publisher": "alfredo1995",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/alfredo1995/ai-coding-agent"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Programming Languages",
+    "Snippets"
+  ],
+  "keywords": [
+    "ai",
+    "coding-agent",
+    "openrouter",
+    "openai",
+    "gemini",
+    "anthropic",
+    "ollama",
+    "lm-studio",
+    "byok",
+    "assistant"
+  ],
+  "icon": "assets/icon.png",
+  "galleryBanner": {
+    "color": "#0a0a0a",
+    "theme": "dark"
+  },
+  "activationEvents": [
+    "onCommand:ai-coding-agent.showSettings",
+    "onCommand:ai-coding-agent.chat",
+    "onCommand:ai-coding-agent.explain",
+    "onCommand:ai-coding-agent.refactor",
+    "onCommand:ai-coding-agent.generateTests"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "ai-coding-agent.showSettings",
+        "title": "AI Coding Agent: Abrir Configurações",
+        "category": "AI Coding Agent",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "ai-coding-agent.chat",
+        "title": "AI Coding Agent: Conversar com a IA",
+        "category": "AI Coding Agent",
+        "icon": "$(comment)"
+      },
+      {
+        "command": "ai-coding-agent.explain",
+        "title": "AI Coding Agent: Explicar Código Selecionado",
+        "category": "AI Coding Agent",
+        "icon": "$(lightbulb)"
+      },
+      {
+        "command": "ai-coding-agent.refactor",
+        "title": "AI Coding Agent: Refatorar Código Selecionado",
+        "category": "AI Coding Agent",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "ai-coding-agent.generateTests",
+        "title": "AI Coding Agent: Gerar Testes para Código Selecionado",
+        "category": "AI Coding Agent",
+        "icon": "$(test)"
+      }
+    ],
+    "configuration": [
+      {
+        "title": "AI Coding Agent",
+        "properties": {
+          "ai-coding-agent.provider": {
+            "type": "string",
+            "enum": ["openrouter", "openai", "gemini", "anthropic", "ollama", "lmstudio", "openai-compatible"],
+            "default": "openrouter",
+            "description": "Provedor de modelo de IA",
+            "scope": "machine"
+          },
+          "ai-coding-agent.apiKey": {
+            "type": "string",
+            "default": "",
+            "description": "Chave de API do provedor (armazenada localmente)",
+            "scope": "machine"
+          },
+          "ai-coding-agent.model": {
+            "type": "string",
+            "default": "openai/gpt-oss-120b",
+            "description": "Modelo de IA a ser usado",
+            "scope": "machine"
+          },
+          "ai-coding-agent.baseUrl": {
+            "type": "string",
+            "default": "",
+            "description": "URL base para provedores compatíveis com OpenAI",
+            "scope": "machine"
+          },
+          "ai-coding-agent.temperature": {
+            "type": "number",
+            "default": 0.7,
+            "minimum": 0,
+            "maximum": 2,
+            "description": "Temperatura de geração",
+            "scope": "machine"
+          },
+          "ai-coding-agent.maxTokens": {
+            "type": "number",
+            "default": 4096,
+            "minimum": 1,
+            "description": "Máximo de tokens por resposta",
+            "scope": "machine"
+          }
+        }
+      }
+    ],
+    "views": {
+      "ai-coding-agent": [
+        {
+          "id": "ai-coding-agent-panel",
+          "name": "AI Coding Agent",
+          "when": "true"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "ai-coding-agent",
+          "title": "AI Coding Agent",
+          "icon": "$(robot)"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./tsconfig.json",
+    "watch": "tsc -watch -p ./tsconfig.json",
+    "package": "npm run compile && npx @vscode/vsce package --no-package-dependencies",
+    "lint": "eslint src --ext ts",
+    "typecheck": "tsc --noEmit -p ./tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^4.1.1",
+    "typescript": "^5.6.0",
+    "@types/node": "^20.0.0",
+    "eslint": "^8.57.0",
+    "@typescript-eslint/eslint-plugin": "^6.0.0",
+    "@typescript-eslint/parser": "^6.0.0",
+    "vite": "^5.0.0",
+    "@vitejs/plugin-vue": "^5.0.0",
+    "vue": "^3.4.0"
+  },
+  "dependencies": {}
+}
