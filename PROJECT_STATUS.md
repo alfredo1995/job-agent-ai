@@ -320,18 +320,48 @@ STATUS: PENDENTE (não iniciada — aguarda autorização explícita)
 6. Aplicar migrations ETAPA D: `20261208030000-etapa-d-agent-locks.sql` e `20261208031000-etapa-d-application-evidence.sql`.
 7. Etapa 9 — Deploy e operação contínua (após autorização explícita).
 
+## ETAPA E — Auditoria Integrada do Fluxo Autônomo de Candidaturas
+STATUS: CONCLUÍDA (código implementado e commitado)
+
+### Problemas auditados e corrigidos no fluxo `discovered → analyzed → qualified → prepared → submitting → confirmation_pending/submitted/manual_action_required/failed`
+
+| # | Problema | Severidade | Correção |
+|---|----------|------------|----------|
+| 1 | **Race condition no lock**: `acquireLock` fazia SELECT antes de INSERT, permitindo execuções concorrentes duplicadas | Crítico | Reescrito para INSERT-first com índice parcial único `(user_id, lock_type) WHERE released_at IS NULL` e tratamento de código 23505 (unique_violation) |
+| 2 | **Transição de estado inválida**: código ia direto de `prepared` para `submitted`/`confirmation_pending`, mas `VALID_TRANSITIONS.prepared` só permite `submitting`, `failed`, `manual_action_required` | Crítico | Adicionado estado intermediário `submitting`: `prepared → submitting → status_final` |
+| 3 | **Candidatura marcada como "submitted" sem evidência**: status era atualizado antes de registrar evidência, permitindo candidatura "enviada" sem prova | Crítico | Reordenado: `submit → registrar evidência → atualizar status`. Se evidência falhar, status vira `failed` (nunca `submitted` sem prova) |
+| 4 | **Valores inválidos de `application_method`**: adapter IDs "manual" e "web_form" não estavam no enum `applicationMethodSchema` | Alto | Adicionados "manual" e "web_form" ao schema Zod e labels |
+| 5 | **`applicationEvidence` armazenado como string JSON**: `JSON.stringify()` passado para coluna `jsonb` resultaria em string escapada, não objeto JSON | Médio | Passar objeto diretamente, não stringified |
+| 6 | **Duplicação por retry do Inngest**: função tem `retries: 2`; retry após conclusão poderia recriar candidaturas | Médio | Adicionada verificação de idempotência: pula se já existe execução concluída nas últimas 55 min para o mesmo usuário |
+
+### Arquivos modificados ETAPA E
+| Arquivo | Descrição |
+|---------|-----------|
+| `src/modules/agent/agent-lock.ts` | `acquireLock` reescrito para INSERT-first com atomicidade garantida por índice parcial único |
+| `supabase/migrations/20261208030000-etapa-d-agent-locks.sql` | Adicionado índice único parcial `agent_locks_active_unique_idx` |
+| `src/modules/applications/schemas.ts` | Adicionados "manual" e "web_form" a `applicationMethodSchema` e `applicationMethodLabels` |
+| `src/modules/agent/service.ts` | `createApplicationRecord` aceita `applicationEvidence` como `Record<string, unknown> | string | null` |
+| `src/inngest/autonomous-agent-functions.ts` | Estado intermediário `submitting`, reordenação submit→evidência→status, evidência como objeto, idempotência por retry, `applicationEvidence` como objeto |
+| `src/modules/agent/agent-lock.test.ts` | Testes reescritos para comportamento INSERT-first |
+| `src/modules/agent/agent-cycle.integration.test.ts` | Testes reescritos para comportamento INSERT-first |
+
+### Qualidade ETAPA E
+- Typecheck `src/`: zero erros
+- ESLint `src/`: zero erros (apenas warnings pré-existentes)
+- Testes plataforma: 103 passando (16 arquivos)
+
 ## Decisões arquiteturais preservadas
 - Nenhuma dependência paga obrigatória. Groq (cota gratuita) usada para IA.
 - Brave Search como provedor primário de descoberta, com fallback gratuito RSS/Atom.
 - Não foi introduzido Python.
 - RLS em todas as tabelas pessoais; isolamento por `user_id`.
 - Extensão VS Code Etapa 4 preservada e independente (50 testes separados dos 15 da plataforma).
-- Git: 3 commits locais à frente de `origin/main` (Etapas 5/6, 7 e 8). Working tree limpo. Nenhum arquivo `.env` ou credenciais rastreadas. Push não realizado.
+- Git: 4 commits locais à frente de `origin/main` (Etapas 5/6, 7, 8 e ETAPA E). Working tree limpo. Nenhum arquivo `.env` ou credenciais rastreadas. Push não realizado.
 
-## Auditoria Integrada — Etapas 1 a 8 + ETAPA C + ETAPA D (2026-12-08)
+## Auditoria Integrada — Etapas 1 a 8 + ETAPA C + ETAPA D + ETAPA E (2026-12-08)
 
 ### 1. Auditoria funcional — Aprovado
-Fluxo completo verificado: cadastro/login via Supabase Auth → upload de currículo → processamento com Groq → discovery de vagas (RSS/Atom) → matching engine (0-100) → dashboard de oportunidades → cadastro de candidaturas → gerenciamento completo (editar, excluir, mudar status, observações) → configuração do agente autônomo → loop autônomo com locks distribuídos (discovery → matching → candidatura automática → adapter de plataforma → registro de evidências → contatos de recrutador/e-mails).
+Fluxo completo verificado: cadastro/login via Supabase Auth → upload de currículo → processamento com Groq → discovery de vagas (RSS/Atom) → matching engine (0-100) → dashboard de oportunidades → cadastro de candidaturas → gerenciamento completo (editar, excluir, mudar status, observações) → configuração do agente autônomo → loop autônomo com locks distribuídos e idempotência (discovery → matching → candidatura automática → adapter de plataforma → estado submitting → registro de evidência → status final confirmado → contatos de recrutador/e-mails). Seis problemas de auditoria corrigidos na ETAPA E (race condition do lock, transição de estado inválida, submissão sem evidência, valores inválidos de application_method, evidence como string JSON, idempotência por retry).
 
 ### 2. Banco de dados — Aprovado com ressalvas
 - Migrations: 7 arquivos SQL válidos (foundation, resume_intelligence, jobs-salary-columns, applications-extensions, autonomous-agent-tables, etapa-d-agent-locks, etapa-d-application-evidence)
@@ -389,7 +419,7 @@ Fluxo completo verificado: cadastro/login via Supabase Auth → upload de currí
 4. **Ressalva**: Brave Search API key não configurada — descoberta depende exclusivamente do fallback RSS/Atom
 
 ### Situação do Git
-- Branch: main, 3 commits à frente de origin/main (Etapas 5/6, 7 e 8)
-- ETAPA D implementada e testada, mas ainda não commitada (working tree com mudanças pendentes)
+- Branch: main, 4 commits à frente de origin/main (Etapas 5/6, 7, 8 e ETAPA E)
+- ETAPA E implementada, testada e commitada
 - Push não realizado (aguarda autorização explícita)
 - Nenhum commit de deploy (Etapa 9 não iniciada)

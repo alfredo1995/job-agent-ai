@@ -19,3 +19,4 @@ create policy "Users manage own agent locks"
 create index if not exists agent_locks_user_id_idx on public.agent_locks(user_id);
 create index if not exists agent_locks_expires_at_idx on public.agent_locks(expires_at);
 create index if not exists agent_locks_active_idx on public.agent_locks(user_id, lock_type) where released_at is null;
+create unique index if not exists agent_locks_active_unique_idx on public.agent_locks(user_id, lock_type) where released_at is null;

@@ -432,7 +432,7 @@ export async function createApplicationRecord(
     notes: string | null;
     isAutomatic: boolean;
     matchScoreAtApplication: number | null;
-    applicationEvidence: string | null;
+    applicationEvidence: string | Record<string, unknown> | null;
     failureReason: string | null;
     platform?: string | null;
     externalApplicationId?: string | null;

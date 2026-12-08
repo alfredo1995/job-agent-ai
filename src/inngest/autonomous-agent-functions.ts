@@ -137,6 +137,28 @@ async function runAgentCycle(
   let applicationsSent = 0;
   let emailsSent = 0;
 
+  // Idempotência: evitar duplicação se o Inngest reprovar uma execução
+  // já concluída para esta hora (retries: 2 na definição da função).
+  const oneHourAgo = new Date(Date.now() - 55 * 60 * 1000).toISOString();
+  const { data: recentExecutions } = await supabase
+    .from("agent_executions")
+    .select("id, status")
+    .eq("user_id", userId)
+    .eq("status", "completed")
+    .gte("started_at", oneHourAgo)
+    .maybeSingle();
+
+  if (recentExecutions) {
+    return {
+      jobs_discovered: 0,
+      jobs_matched: 0,
+      applications_sent: 0,
+      emails_sent: 0,
+      locked_out: false,
+      skipped_idempotent: true,
+    };
+  }
+
   // Iniciar execução
   await recordAgentExecution(supabase, userId, "discovery", "processing", {
     jobsDiscovered: 0,
@@ -283,7 +305,7 @@ async function runAgentCycle(
             notes: `Candidatura preparada pelo agente. Score: ${match.score}%. Justificativa: ${match.justification}. Adapter: ${adapter.name}.`,
             isAutomatic: true,
             matchScoreAtApplication: match.score,
-            applicationEvidence: JSON.stringify({
+            applicationEvidence: {
               match_score: match.score,
               met_requirements: match.met_requirements,
               unmet_requirements: match.unmet_requirements,
@@ -292,7 +314,7 @@ async function runAgentCycle(
               adapted_skills: adapted.adaptations.reordered_skills.slice(0, 10),
               emphasized_keywords: adapted.adaptations.emphasized_keywords,
               match_notes: adapted.adaptations.match_notes,
-            }),
+            },
             failureReason: null,
             platform: adapter.id,
             submissionMethod: adapter.id,
@@ -304,17 +326,29 @@ async function runAgentCycle(
           continue;
         }
 
-        // 5b. Enviar via adapter de plataforma
+        // 5b. Marcar como "submitting" antes de tentar a submissão
+        const { error: submittingError } = await supabase
+          .from("application_records")
+          .update({
+            status: "submitting",
+            notes: `Submissão em andamento via ${adapter.name}.`,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", application.id)
+          .eq("user_id", userId);
+
+        if (submittingError) {
+          errors.push(`Falha ao marcar candidatura como submetendo para ${job.title}: ${submittingError.message}`);
+          continue;
+        }
+
+        // 5c. Enviar via adapter de plataforma
         const documents = await adapter.prepareDocuments(
           job,
           profile as unknown as ResumeProfile,
           match,
           null, // adapted_resume_id será preenchido após persistência da versão adaptada
         );
-
-        // Atualizar o registro com o ID do currículo adaptado (se houver)
-        // Nota: o currículo adaptado é gerado em memória; não armazena versão separada por enquanto
-        // para evitar inventar informações. A adaptação é usada apenas para reordenar habilidades/experiência.
 
         const submissionResult = await adapter.submit(
           job,
@@ -323,45 +357,9 @@ async function runAgentCycle(
           documents,
         );
 
-        // Atualizar o registro de candidatura com o resultado da submissão
-        const submissionStatus = submissionResult.result === "submitted"
-          ? "submitted"
-          : submissionResult.result === "confirmation_pending"
-            ? "confirmation_pending"
-            : submissionResult.result === "manual_action_required"
-              ? "manual_action_required"
-              : "failed";
-
-        // Verificar se a transição de estado é válida
-        if (!canTransition("prepared", submissionStatus as ApplicationStatus)) {
-          errors.push(`Transição de estado inválida: prepared → ${submissionStatus} para ${job.title}.`);
-          continue;
-        }
-
-        const { error: updateError } = await supabase
-          .from("application_records")
-          .update({
-            status: submissionStatus,
-            platform: submissionResult.platform,
-            external_application_id: submissionResult.external_application_id,
-            confirmation_type: submissionResult.confirmation_type,
-            confirmation_evidence: submissionResult.confirmation_evidence,
-            submitted_at: submissionResult.submitted_at,
-            submission_method: submissionResult.submission_method,
-            failure_reason: submissionResult.failure_reason,
-            notes: `Resultado da submissão: ${submissionResult.result}. Evidência: ${JSON.stringify(submissionResult.confirmation_evidence)}.`,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", application.id)
-          .eq("user_id", userId);
-
-        if (updateError) {
-          errors.push(`Falha ao atualizar status da candidatura para ${job.title}: ${updateError.message}`);
-          continue;
-        }
-
-        // Registrar evidência da submissão
-        await recordEvidence(supabase, {
+        // 5d. Registrar evidência ANTES de atualizar o status final.
+        // Nunca marcamos como "submitted" sem uma evidência registrada.
+        const { error: evidenceError } = await recordEvidence(supabase, {
           applicationId: application.id as string,
           userId,
           platform: submissionResult.platform,
@@ -374,7 +372,52 @@ async function runAgentCycle(
           failureReason: submissionResult.failure_reason,
         });
 
-        if (isConfirmedSubmission(submissionStatus as ApplicationStatus)) {
+        // Determinar status final com base no resultado do adapter
+        const submissionStatus = submissionResult.result === "submitted"
+          ? "submitted"
+          : submissionResult.result === "confirmation_pending"
+            ? "confirmation_pending"
+            : submissionResult.result === "manual_action_required"
+              ? "manual_action_required"
+              : "failed";
+
+        // Se a evidência não pôde ser registrada, marcar como falha (nunca como submetido sem prova)
+        let finalStatus = submissionStatus;
+        if (evidenceError) {
+          errors.push(`Falha ao registrar evidência para ${job.title}: ${evidenceError}`);
+          finalStatus = "failed";
+        }
+
+        // Verificar se a transição de estado é válida (submitting → finalStatus)
+        if (!canTransition("submitting", finalStatus as ApplicationStatus)) {
+          errors.push(`Transição de estado inválida: submitting → ${finalStatus} para ${job.title}.`);
+          continue;
+        }
+
+        // 5e. Atualizar o registro de candidatura com o status final
+        const { error: updateError } = await supabase
+          .from("application_records")
+          .update({
+            status: finalStatus,
+            platform: submissionResult.platform,
+            external_application_id: submissionResult.external_application_id,
+            confirmation_type: submissionResult.confirmation_type,
+            confirmation_evidence: submissionResult.confirmation_evidence,
+            submitted_at: submissionResult.submitted_at,
+            submission_method: submissionResult.submission_method,
+            failure_reason: finalStatus === "failed" && evidenceError ? evidenceError : submissionResult.failure_reason,
+            notes: `Resultado da submissão: ${finalStatus}. Evidência: ${JSON.stringify(submissionResult.confirmation_evidence)}.`,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", application.id)
+          .eq("user_id", userId);
+
+        if (updateError) {
+          errors.push(`Falha ao atualizar status da candidatura para ${job.title}: ${updateError.message}`);
+          continue;
+        }
+
+        if (isConfirmedSubmission(finalStatus as ApplicationStatus)) {
           applicationsSent += 1;
           remainingSlots -= 1;
         }

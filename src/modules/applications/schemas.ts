@@ -38,6 +38,8 @@ export const applicationMethodSchema = z.enum([
   "linkedin",
   "referral",
   "agency",
+  "manual",
+  "web_form",
   "other",
 ]);
 
@@ -146,5 +148,7 @@ export const applicationMethodLabels: Record<ApplicationMethod, string> = {
   linkedin: "LinkedIn",
   referral: "Indicação",
   agency: "Consultoria",
+  manual: "Ação manual",
+  web_form: "Formulário web",
   other: "Outro",
 };
