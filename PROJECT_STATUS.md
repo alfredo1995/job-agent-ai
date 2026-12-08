@@ -178,13 +178,54 @@ STATUS: CONCLUÍDA
 - Testes plataforma: 36 passando (8 arquivos)
 
 ## Etapa 8 — Sistema de candidaturas
-STATUS: PENDENTE (não iniciada)
+STATUS: CONCLUÍDA
+
+### Arquivos
+| Arquivo | Descrição |
+|---------|-----------|
+| `supabase/migrations/20261208010000-applications-extensions.sql` | Migration estendendo `application_records` com campos da Etapa 8 |
+| `src/modules/applications/schemas.ts` | Schemas Zod: application, createApplication, updateApplication, applicationListQuery, status/work_mode/method labels |
+| `src/modules/applications/service.ts` | Serviço CRUD: createApplication, getApplications, getApplicationById, updateApplication, deleteApplication, getApplicationStatusCounts |
+| `src/app/api/applications/route.ts` | API GET/POST para listar e criar candidaturas |
+| `src/app/api/applications/[id]/route.ts` | API GET/PATCH/DELETE para detalhar, editar e excluir candidatura |
+| `src/app/applications/page.tsx` | Página Minhas Candidaturas com tabela, filtros, pesquisa, ordenação, totais, modais |
+
+### Tabela `application_records` estendida
+Campos adicionados: title, company, city, state, country, work_mode, source_url, match_score, application_date, application_method, status, notes. `job_id` tornado nullable (permite candidaturas manuais sem vaga no banco). Unique constraint `(user_id, job_id)` evita duplicidade para vagas existentes.
+
+### Status das candidaturas
+Interessado, Preparando candidatura, Candidatura enviada, Em análise, Entrevista agendada, Em entrevista, Aprovado, Reprovado, Cancelado, Sem retorno.
+
+### Funcionalidades da página `/applications`
+- Tabela com colunas: Vaga, Empresa, Local, Modalidade, Compatibilidade, Candidatura, Status, Observações, Ações
+- Pesquisa por vaga ou empresa
+- Filtros por status e modalidade
+- Ordenação por data, compatibilidade, vaga, empresa, status, criado em
+- Indicadores com totais por status
+- Layout responsivo
+- Visualização detalhada da candidatura
+- Edição de dados e observações
+- Confirmação antes de excluir
+- Paginação
+
+### Integração com Dashboard de Oportunidades
+- Botão "Salvar como candidatura" em cada card de vaga no `/opportunities`
+- Pré-preenchimento automático dos dados da vaga (título, empresa, local, modalidade, link, score)
+- Redirecionamento para `/applications` após salvar
+
+### Qualidade
+- Typecheck: zero erros nos arquivos da Etapa 8
+- ESLint: zero erros (apenas warnings de react-hooks/exhaustive-deps)
+- Testes plataforma: 36 passando (8 arquivos)
+
+## Etapa 9 — Deploy e operação contínua
+STATUS: PENDENTE (não iniciada — aguarda autorização explícita)
 
 ## Próximas tarefas (ordem recomendada)
 1. Proprietário configurar `INNGEST_EVENT_KEY` e `INNGEST_SIGNING_KEY` reais (criar app em app.inngest.com) e validar workflow `processResumeRequested` ao vivo.
 2. Proprietário configurar `BRAVE_SEARCH_API_KEY` real (opcional; a alternativa gratuita já funciona).
 3. Aplicar migration `20261208000000-jobs-salary-columns.sql` no SQL Editor do Supabase (colunas salary_*).
-4. Etapa 8 — Sistema de candidaturas (inclui tela Minhas Candidaturas).
+4. Aplicar migration `20261208010000-applications-extensions.sql` no SQL Editor do Supabase (tabela application_records estendida).
 5. Etapa 9 — Deploy e operação contínua (após autorização explícita).
 
 ## Decisões arquiteturais preservadas

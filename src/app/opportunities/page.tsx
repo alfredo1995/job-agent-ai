@@ -54,6 +54,13 @@ type MatchResult = {
   justification: string;
 };
 
+function scoreColor(score: number | null): string {
+  if (score === null) return "text-slate-400";
+  if (score >= 70) return "text-emerald-400";
+  if (score >= 40) return "text-amber-400";
+  return "text-rose-400";
+}
+
 export default function OpportunitiesPage() {
   const supabase = useMemo(() => {
     if (
@@ -73,6 +80,9 @@ export default function OpportunitiesPage() {
   const [loadingMatches, setLoadingMatches] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [openSave, setOpenSave] = useState(false);
+  const [saveMatch, setSaveMatch] = useState<MatchResult | null>(null);
+  const [saveBusy, setSaveBusy] = useState(false);
 
   async function loadResumes() {
     const response = await fetch("/api/resumes");
@@ -136,6 +146,46 @@ export default function OpportunitiesPage() {
       setError("Erro inesperado ao buscar vagas.");
     } finally {
       setLoadingMatches(false);
+    }
+  }
+
+  async function saveApplication() {
+    if (!saveMatch) return;
+    setSaveBusy(true);
+    setError("");
+    try {
+      const locationParts = (saveMatch.job.location ?? "").split(",").map((p) => p.trim());
+      const body = {
+        title: saveMatch.job.title,
+        company: saveMatch.job.company ?? "Empresa não informada",
+        city: locationParts[0] || null,
+        state: locationParts[1] || null,
+        country: locationParts.length > 2 ? locationParts.slice(2).join(",") : null,
+        work_mode: saveMatch.job.work_mode ?? null,
+        source_url: saveMatch.job.source_url || null,
+        match_score: saveMatch.score,
+        application_date: new Date().toISOString(),
+        application_method: "website",
+        status: "interested",
+        notes: "",
+      };
+      const response = await fetch("/api/applications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const payload = await response.json() as { application?: MatchResult; error?: string };
+      if (!response.ok) {
+        setError(payload.error ?? "Falha ao salvar candidatura.");
+        return;
+      }
+      setMessage("Vaga salva como candidatura com sucesso.");
+      setOpenSave(false);
+      setSaveMatch(null);
+    } catch {
+      setError("Erro inesperado ao salvar candidatura.");
+    } finally {
+      setSaveBusy(false);
     }
   }
 
@@ -327,12 +377,85 @@ export default function OpportunitiesPage() {
                         Abrir vaga original
                       </a>
                     )}
+                    <button
+                      onClick={() => {
+                        setSaveMatch(match);
+                        setOpenSave(true);
+                      }}
+                      className="mt-2 inline-block rounded-lg border border-emerald-500 bg-emerald-500/10 px-3 py-2 text-sm font-semibold text-emerald-400 hover:bg-emerald-500/20 transition"
+                    >
+                      Salvar como candidatura
+                    </button>
                   </div>
                 ))}
               </div>
             )}
           </div>
         </section>
+      </div>
+
+      {/* Modal: Salvar como candidatura */}
+      <div
+        className={`fixed inset-0 z-50 flex items-center justify-center ${
+          openSave ? "" : "hidden"
+        }`}
+      >
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setOpenSave(false)} />
+        <div className="bg-slate-900 rounded-xl border border-slate-700 p-6 max-w-md w-full mx-4 shadow-2xl">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-bold text-slate-100">Salvar como candidatura</h2>
+            <button
+              onClick={() => setOpenSave(false)}
+              className="text-slate-400 hover:text-slate-200"
+            >
+              ✕
+            </button>
+          </div>
+          {saveMatch && (
+            <div className="space-y-4">
+              <div>
+                <p className="text-xs font-semibold text-slate-400">Vaga</p>
+                <p className="text-sm text-slate-100">{saveMatch.job.title}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-400">Empresa</p>
+                <p className="text-sm text-slate-300">{saveMatch.job.company ?? "Não informada"}</p>
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-400">Compatibilidade</p>
+                <p className={`text-sm font-bold ${scoreColor(saveMatch.score)}`}>
+                  {saveMatch.score}%
+                </p>
+              </div>
+              <div className="pt-4">
+                <p className="text-xs font-semibold text-slate-400 mb-1">Status inicial</p>
+                <select
+                  value="interested"
+                  onChange={() => {}}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-2 text-sm focus:border-sky-500 focus:outline-none"
+                  disabled
+                >
+                  <option value="interested">Interessado</option>
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 pt-4">
+                <button
+                  onClick={() => setOpenSave(false)}
+                  className="px-4 py-2 rounded-lg border border-slate-700 text-sm text-slate-300 hover:bg-slate-800"
+                >
+                  Cancelar
+                </button>
+                <button
+                  onClick={saveApplication}
+                  disabled={saveBusy}
+                  className="px-4 py-2 rounded-lg bg-emerald-500 text-sm font-semibold text-slate-950 disabled:opacity-50 hover:bg-emerald-400 transition"
+                >
+                  {saveBusy ? "Salvando..." : "Salvar candidatura"}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </main>
   );
