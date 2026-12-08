@@ -1,0 +1,3 @@
+[apps.job-agent-ai]
+serve = { port = 3000, path = "/api/inngest" }
+description = "Job Agent AI - Resume processing"
