@@ -1,9 +1,15 @@
 import { z } from "zod";
 
 export const applicationStatusSchema = z.enum([
+  "discovered",
+  "analyzed",
+  "qualified",
+  "prepared",
+  "submitting",
   "interested",
   "preparing",
   "submitted",
+  "confirmation_pending",
   "reviewing",
   "interview_scheduled",
   "interviewing",
@@ -11,6 +17,8 @@ export const applicationStatusSchema = z.enum([
   "rejected",
   "cancelled",
   "no_response",
+  "manual_action_required",
+  "failed",
 ]);
 
 export type ApplicationStatus = z.infer<typeof applicationStatusSchema>;
@@ -105,9 +113,15 @@ export const applicationListQuerySchema = z.object({
 export type ApplicationListQuery = z.infer<typeof applicationListQuerySchema>;
 
 export const applicationStatusLabels: Record<ApplicationStatus, string> = {
+  discovered: "Descoberta",
+  analyzed: "Analisada",
+  qualified: "Qualificada",
+  prepared: "Preparada",
+  submitting: "Enviando",
   interested: "Interessado",
   preparing: "Preparando candidatura",
   submitted: "Candidatura enviada",
+  confirmation_pending: "Confirmação pendente",
   reviewing: "Em análise",
   interview_scheduled: "Entrevista agendada",
   interviewing: "Em entrevista",
@@ -115,6 +129,8 @@ export const applicationStatusLabels: Record<ApplicationStatus, string> = {
   rejected: "Reprovado",
   cancelled: "Cancelado",
   no_response: "Sem retorno",
+  manual_action_required: "Ação manual necessária",
+  failed: "Falha",
 };
 
 export const applicationWorkModeLabels: Record<ApplicationWorkMode, string> = {

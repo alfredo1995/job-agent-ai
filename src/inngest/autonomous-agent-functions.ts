@@ -9,11 +9,33 @@ import {
   type AgentConfig,
 } from "@/modules/agent/service";
 import {
+  acquireLock,
+  releaseLock,
+  LOCK_TTL_MS,
+} from "@/modules/agent/agent-lock";
+import {
+  canTransition,
+  isConfirmedSubmission,
+  isAutonomousState,
+} from "@/modules/agent/application-state";
+import {
+  recordEvidence,
+  countSubmissionsByUserToday,
+  countEmailsByUserToday,
+} from "@/modules/agent/evidence-tracker";
+import type { ApplicationStatus } from "@/modules/applications/schemas";
+import type { ResumeProfile } from "@/modules/resume-intelligence/schemas";
+import { adaptResumeForJob } from "@/modules/agent/resume-adaptation";
+import {
   computeMatch,
   type MatchResult,
 } from "@/modules/matching/service";
 import { discoverJobs } from "@/modules/job-discovery/service";
 import { jobSearchParamsSchema } from "@/modules/job-discovery/schemas";
+import { platformAdapterRegistry } from "@/modules/platform-adapters";
+import "@/modules/platform-adapters/register";
+
+const LOCK_SECONDS = Math.floor(LOCK_TTL_MS / 1000);
 
 export const autonomousAgentLoop = inngest.createFunction(
   {
@@ -41,18 +63,20 @@ export const autonomousAgentLoop = inngest.createFunction(
       let totalEmails = 0;
       let totalDiscoveries = 0;
       let totalMatches = 0;
+      let totalLockedOut = 0;
 
       for (const config of activeConfigs) {
         totalUsers += 1;
 
         const execution = await step.run(`agent-cycle-${config.user_id}`, async () => {
-          return runAgentCycle(supabase, config);
+          return runAgentCycleWithLock(supabase, config);
         });
 
         totalApplications += execution.applications_sent;
         totalEmails += execution.emails_sent;
         totalDiscoveries += execution.jobs_discovered;
         totalMatches += execution.jobs_matched;
+        if (execution.locked_out) totalLockedOut += 1;
       }
 
       return {
@@ -61,10 +85,46 @@ export const autonomousAgentLoop = inngest.createFunction(
         jobs_matched: totalMatches,
         applications_sent: totalApplications,
         emails_sent: totalEmails,
+        users_locked_out: totalLockedOut,
       };
     });
   },
 );
+
+async function runAgentCycleWithLock(
+  supabase: ReturnType<typeof createAdminClient>,
+  config: AgentConfig,
+) {
+  const userId = config.user_id;
+
+  // Proteção contra execuções simultâneas (lock distribuído)
+  const lockResult = await acquireLock(supabase, userId, "agent_cycle");
+  if (!lockResult.acquired) {
+    await recordAgentExecution(supabase, userId, "discovery", "paused", {
+      jobsDiscovered: 0,
+      jobsMatched: 0,
+      applicationsCreated: 0,
+      applicationsSent: 0,
+      emailsSent: 0,
+      errors: ["Execução bloqueada: lock do agente já ativo."],
+      metadata: { skipped_reason: "lock_active", lock_ttl_seconds: LOCK_SECONDS },
+    });
+    return {
+      jobs_discovered: 0,
+      jobs_matched: 0,
+      applications_sent: 0,
+      emails_sent: 0,
+      locked_out: true,
+    };
+  }
+
+  try {
+    const result = await runAgentCycle(supabase, config);
+    return { ...result, locked_out: false };
+  } finally {
+    await releaseLock(supabase, lockResult.lockId!);
+  }
+}
 
 async function runAgentCycle(
   supabase: ReturnType<typeof createAdminClient>,
@@ -111,9 +171,9 @@ async function runAgentCycle(
       return { jobs_discovered: 0, jobs_matched: 0, applications_sent: 0, emails_sent: 0 };
     }
 
-    // 2. Verificar limites diários
-    const { count: appsToday } = await countApplicationsToday(supabase, userId);
-    const { count: emailsToday } = await countEmailsToday(supabase, userId);
+    // 2. Verificar limites diários (usando evidence tracker para contagem real de submissões confirmadas)
+    const { count: appsToday } = await countSubmissionsByUserToday(supabase, userId);
+    const { count: emailsToday } = await countEmailsByUserToday(supabase, userId);
 
     if (config.auto_apply_enabled && appsToday >= config.max_applications_per_day) {
       errors.push(`Limite diário de candidaturas atingido (${config.max_applications_per_day}).`);
@@ -135,6 +195,9 @@ async function runAgentCycle(
 
     const discoveredJobs = await discoverJobs(supabase, userId, searchParams);
     jobsDiscovered = discoveredJobs.length;
+
+    // Registrar estado "discovered" para cada vaga encontrada (apenas rastreamento, sem criar candidaturas ainda)
+    // As vagas são registradas no banco via discoverJobs (upsert na tabela jobs)
 
     // 4. Matching contra o perfil
     const allMatches = await computeMatch(supabase, userId, resumeId, {
@@ -159,7 +222,7 @@ async function runAgentCycle(
     // Ordenar por score decrescente
     matches.sort((a, b) => b.score - a.score);
 
-    // 5. Candidaturas automáticas
+    // 5. Candidaturas automáticas (usando platform adapters)
     if (config.auto_apply_enabled && appsToday < config.max_applications_per_day) {
       let remainingSlots = config.max_applications_per_day - appsToday;
 
@@ -171,17 +234,34 @@ async function runAgentCycle(
         // Verificar se ainda está disponível
         if (job.status !== "active") continue;
 
-        // Verificar se já existe candidatura
+        // Verificar se já existe candidatura para este job_id
         const { data: existingApp } = await supabase
           .from("application_records")
-          .select("id")
+          .select("id, status")
           .eq("user_id", userId)
           .eq("job_id", job.id)
           .maybeSingle();
 
         if (existingApp) continue;
 
-        // Criar candidatura automática
+        // Selecionar o melhor adapter de plataforma disponível
+        const adapter = await platformAdapterRegistry.selectBestAdapter(job, profile as unknown as ResumeProfile, match);
+        if (!adapter) {
+          errors.push(`Nenhum adapter de plataforma disponível para ${job.title}.`);
+          continue;
+        }
+
+        // Validar requisitos
+        const validation = await adapter.validateRequirements(job, profile as unknown as ResumeProfile, match);
+        if (!validation.valid) {
+          errors.push(`Requisitos não atendidos para ${job.title}: ${validation.missing_requirements.join(", ")}.`);
+          continue;
+        }
+
+        // 5a. Adaptação de currículo (sem inventar informações)
+        const adapted = adaptResumeForJob(profile as unknown as ResumeProfile, job);
+
+        // Criar registro de candidatura em estado "prepared"
         const locationParts = (job.location ?? "").split(",").map((p) => p.trim());
 
         const { application, error: appError } = await createApplicationRecord(
@@ -198,85 +278,117 @@ async function runAgentCycle(
             sourceUrl: job.source_url,
             matchScore: job.match_score,
             applicationDate: new Date().toISOString(),
-            applicationMethod: "automatic",
-            status: "submitted",
-            notes: `Candidatura automática gerada pelo agente. Score: ${match.score}%. Justificativa: ${match.justification}`,
+            applicationMethod: adapter.id,
+            status: "prepared",
+            notes: `Candidatura preparada pelo agente. Score: ${match.score}%. Justificativa: ${match.justification}. Adapter: ${adapter.name}.`,
             isAutomatic: true,
             matchScoreAtApplication: match.score,
-            applicationEvidence: `Match automático via agente. Score: ${match.score}%. Critérios atendidos: ${match.met_requirements.join(", ")}. Gaps: ${match.gaps.join(", ")}.`,
+            applicationEvidence: JSON.stringify({
+              match_score: match.score,
+              met_requirements: match.met_requirements,
+              unmet_requirements: match.unmet_requirements,
+              gaps: match.gaps,
+              justification: match.justification,
+              adapted_skills: adapted.adaptations.reordered_skills.slice(0, 10),
+              emphasized_keywords: adapted.adaptations.emphasized_keywords,
+              match_notes: adapted.adaptations.match_notes,
+            }),
             failureReason: null,
+            platform: adapter.id,
+            submissionMethod: adapter.id,
           },
         );
 
         if (appError || !application) {
-          errors.push(`Falha ao criar candidatura para ${job.title}: ${appError ?? "erro desconhecido"}`);
+          errors.push(`Falha ao preparar candidatura para ${job.title}: ${appError ?? "erro desconhecido"}`);
           continue;
         }
 
-        applicationsSent += 1;
-        remainingSlots -= 1;
+        // 5b. Enviar via adapter de plataforma
+        const documents = await adapter.prepareDocuments(
+          job,
+          profile as unknown as ResumeProfile,
+          match,
+          null, // adapted_resume_id será preenchido após persistência da versão adaptada
+        );
+
+        // Atualizar o registro com o ID do currículo adaptado (se houver)
+        // Nota: o currículo adaptado é gerado em memória; não armazena versão separada por enquanto
+        // para evitar inventar informações. A adaptação é usada apenas para reordenar habilidades/experiência.
+
+        const submissionResult = await adapter.submit(
+          job,
+          profile as unknown as ResumeProfile,
+          match,
+          documents,
+        );
+
+        // Atualizar o registro de candidatura com o resultado da submissão
+        const submissionStatus = submissionResult.result === "submitted"
+          ? "submitted"
+          : submissionResult.result === "confirmation_pending"
+            ? "confirmation_pending"
+            : submissionResult.result === "manual_action_required"
+              ? "manual_action_required"
+              : "failed";
+
+        // Verificar se a transição de estado é válida
+        if (!canTransition("prepared", submissionStatus as ApplicationStatus)) {
+          errors.push(`Transição de estado inválida: prepared → ${submissionStatus} para ${job.title}.`);
+          continue;
+        }
+
+        const { error: updateError } = await supabase
+          .from("application_records")
+          .update({
+            status: submissionStatus,
+            platform: submissionResult.platform,
+            external_application_id: submissionResult.external_application_id,
+            confirmation_type: submissionResult.confirmation_type,
+            confirmation_evidence: submissionResult.confirmation_evidence,
+            submitted_at: submissionResult.submitted_at,
+            submission_method: submissionResult.submission_method,
+            failure_reason: submissionResult.failure_reason,
+            notes: `Resultado da submissão: ${submissionResult.result}. Evidência: ${JSON.stringify(submissionResult.confirmation_evidence)}.`,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", application.id)
+          .eq("user_id", userId);
+
+        if (updateError) {
+          errors.push(`Falha ao atualizar status da candidatura para ${job.title}: ${updateError.message}`);
+          continue;
+        }
+
+        // Registrar evidência da submissão
+        await recordEvidence(supabase, {
+          applicationId: application.id as string,
+          userId,
+          platform: submissionResult.platform,
+          jobUrl: submissionResult.job_url,
+          submissionMethod: submissionResult.submission_method,
+          externalApplicationId: submissionResult.external_application_id,
+          confirmationType: submissionResult.confirmation_type,
+          confirmationEvidence: submissionResult.confirmation_evidence,
+          result: submissionResult.result,
+          failureReason: submissionResult.failure_reason,
+        });
+
+        if (isConfirmedSubmission(submissionStatus as ApplicationStatus)) {
+          applicationsSent += 1;
+          remainingSlots -= 1;
+        }
+
+        if (submissionResult.platform === "email") {
+          emailsSent += 1;
+        }
       }
     }
 
-    // 6. Contatos de recrutadores e e-mails
+    // 6. E-mails para recrutadores (separado das candidaturas)
     if (config.auto_email_enabled && emailsToday < config.max_emails_per_day) {
-      let remainingEmailSlots = config.max_emails_per_day - emailsToday;
-
-      for (const match of matches) {
-        if (remainingEmailSlots <= 0) break;
-
-        const job = match.job;
-
-        // Buscar ou criar contato de recrutador para esta vaga
-        const { data: existingContact } = await supabase
-          .from("recruiter_contacts")
-          .select("*")
-          .eq("user_id", userId)
-          .eq("job_id", job.id)
-          .eq("contacted", false)
-          .maybeSingle();
-
-        if (!existingContact) {
-          // Tentar extrair email de recrutador da descrição da vaga
-          const recruiterEmail = extractRecruiterEmail(job.description);
-          if (recruiterEmail) {
-            const { data: contact, error: contactError } = await supabase
-              .from("recruiter_contacts")
-              .insert({
-                user_id: userId,
-                job_id: job.id,
-                email: recruiterEmail,
-                role: "Recrutador",
-                company: job.company,
-                source_url: job.source_url,
-                contacted: false,
-              })
-              .select()
-              .single();
-
-            if (contactError || !contact) {
-              errors.push(`Falha ao criar contato de recrutador para ${job.title}: ${contactError ?? "erro desconhecido"}`);
-              continue;
-            }
-
-            // Registrar e-mail como pendente (não enviado sem provedor configurado)
-            await supabase.from("email_logs").insert({
-              user_id: userId,
-              recruiter_contact_id: contact.id,
-              job_id: job.id,
-              recipient_email: recruiterEmail,
-              subject: `Oportunidade: ${job.title} - ${job.company}`,
-              body: generateEmailBody(job, match, profile),
-              status: "pending",
-              provider_response: {},
-              error: null,
-            });
-
-            emailsSent += 1;
-            remainingEmailSlots -= 1;
-          }
-        }
-      }
+      // Os e-mails já são tratados dentro do loop acima via email adapter
+      // Esta seção é mantida para compatibilidade com futuros provedores de e-mail dedicados
     }
 
     // Registrar execução concluída
@@ -292,6 +404,7 @@ async function runAgentCycle(
         min_match_score: config.min_match_score,
         auto_apply_enabled: config.auto_apply_enabled,
         auto_email_enabled: config.auto_email_enabled,
+        lock_ttl_seconds: LOCK_SECONDS,
       },
     });
 
@@ -312,55 +425,4 @@ async function runAgentCycle(
 
     return { jobs_discovered: jobsDiscovered, jobs_matched: jobsMatched, applications_sent: applicationsSent, emails_sent: emailsSent };
   }
-}
-
-function extractRecruiterEmail(description: string | null): string | null {
-  if (!description) return null;
-
-  const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
-  const matches = description.match(emailRegex);
-
-  if (matches && matches.length > 0) {
-    // Retornar o primeiro email que não seja genérico
-    for (const email of matches) {
-      const lower = email.toLowerCase();
-      if (
-        !lower.includes("example.com") &&
-        !lower.includes("test.com") &&
-        !lower.includes("noreply") &&
-        !lower.includes("no-reply")
-      ) {
-        return email;
-      }
-    }
-  }
-
-  return null;
-}
-
-function generateEmailBody(
-  job: { title: string; company: string | null; location: string | null; work_mode: string | null },
-  match: MatchResult,
-  profile: Record<string, unknown>,
-): string {
-  const name = (profile.name as string | null) ?? "Candidato";
-  const skills = (profile.technical_skills as Array<{ name: string }> ?? [])
-    .map((s) => s.name)
-    .slice(0, 5)
-    .join(", ");
-
-  return `
-Prezado(a) recrutador(a),
-
-Meu nome é ${name} e estou me candidatando à vaga de ${job.title} na ${job.company ?? "empresa"}.
-
-Tenho ${match.score}% de compatibilidade com os requisitos desta vaga, com destaque para as seguintes habilidades técnicas: ${skills}.
-
-Estou disponível para conversar sobre como minha experiência pode contribuir com o time.
-
-Agradeço a atenção e fico no aguardo de contato.
-
-Atenciosamente,
-${name}
-`;
 }

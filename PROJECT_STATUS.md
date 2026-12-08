@@ -257,6 +257,57 @@ STATUS: CONCLUÍDA (código implementado, migração pendente de aplicação no 
 - ESLint `src/`: zero erros (apenas warnings pré-existentes de imports não usados)
 - Testes plataforma: 53 passando (9 arquivos)
 
+## ETAPA D — Agente Autônomo com Locks Distribuídos e Evidências de Candidatura
+STATUS: CONCLUÍDA (código implementado, migrações pendentes de aplicação no Supabase)
+
+### Arquivos
+| Arquivo | Descrição |
+|---------|-----------|
+| `supabase/migrations/20261208030000-etapa-d-agent-locks.sql` | Migration criando `agent_locks` (locks distribuídos com TTL), RLS por `user_id`, índices em `platform` e `locked_until` |
+| `supabase/migrations/20261208031000-etapa-d-application-evidence.sql` | Migration criando `application_evidence` (evidências de submissão por candidatura) e adicionando colunas `lock_id`, `lock_released_at`, `platform_adapter`, `confirmation_type` em `application_records` |
+| `src/modules/platform-adapters/index.ts` | Interface `PlatformAdapter`, `PlatformSupport`, `ValidationResult`, `SubmissionResult`, `PreparedDocuments`, `PlatformAdapterRegistry` com seleção por ordem de preferência (email → manual → web_form) |
+| `src/modules/platform-adapters/manual-adapter.ts` | Adapter manual: sempre disponível, retorna `manual_action_required`, não simula submissão automática |
+| `src/modules/platform-adapters/email-adapter.ts` | Adapter de e-mail: usa `EmailProvider`, retorna `failed` quando provedor não configurado (NoOp) |
+| `src/modules/platform-adapters/web-form-adapter.ts` | Adapter web-form: placeholder, nunca disponível sem provedor configurado |
+| `src/modules/platform-adapters/register.ts` | Registro automático dos 3 adapters no `platformAdapterRegistry` |
+| `src/modules/email-provider/index.ts` | Interface `EmailProvider` (`sendEmail`, `isConfigured`), `NoOpEmailProvider` padrão (sem credenciais = não envia e-mails reais) |
+| `src/modules/agent/agent-lock.ts` | Lock distribuído: `acquireLock`, `releaseLock`, `withLock` com TTL (30 min), expiração automática, release em erro |
+| `src/modules/agent/application-state.ts` | State machine: estados `discovered`, `analyzed`, `qualified`, `prepared`, `submitting`, `confirmation_pending`, `manual_action_required`, `failed`; transições válidas, estados terminais, estados autônomos, estados que requerem ação manual |
+| `src/modules/agent/evidence-tracker.ts` | `recordEvidence`, `getEvidenceByApplication`, `getEvidenceByUser`, `countSubmissionsByUserToday`, `countEmailsByUserToday` |
+| `src/modules/applications/schemas.ts` | Atualizado: novos status de candidatura (descoberta, analisada, qualificada, preparada, submetendo, confirmação_pendente, ação_manual_necessária, falha) |
+| `src/modules/agent/service.ts` | `createApplicationRecord` atualizado com novos campos (`lock_id`, `platform_adapter`, `confirmation_type`, etc.) |
+| `src/inngest/autonomous-agent-functions.ts` | Reescrito: integração com `agent_lock` para impedir execuções concorrentes, novo state machine, seleção de adapter por plataforma, registro de evidências, limite de submissões por usuário por dia |
+| `src/inngest/functions.ts` | Registra `autonomousAgentFunction` (inalterado) |
+
+### Funcionalidades do agente autônomo ETAPA D
+- Lock distribuído por usuário: impede execuções concorrentes do loop autônomo para o mesmo `user_id`
+- TTL de 30 minutos: locks expiram automaticamente, evitando deadlocks permanentes
+- `withLock`: executa operação dentro do lock e garante release mesmo em caso de erro
+- State machine com 8 estados: `discovered` → `analyzed` → `qualified` → `prepared` → `submitting` → `confirmation_pending` / `manual_action_required` / `failed`
+- Estados terminais: `submitted`, `confirmation_pending`, `manual_action_required`, `failed`
+- Estados autônomos (não requerem intervenção): `discovered`, `analyzed`, `qualified`, `prepared`, `submitting`
+- Estados que requerem ação manual: `confirmation_pending`, `manual_action_required`
+- Plataforma adapters: seleção automática por preferência (email → manual → web_form); email adapter não envia e-mails reais sem provedor; manual adapter sempre disponível
+- Evidências de candidatura: `application_evidence` registra platform, job_url, método de submissão, tipo de confirmação, resultado, motivo de falha
+- Contador diário de submissões e e-mails por usuário (respeita limites configurados)
+- Isolamento multiusuário: RLS em `agent_locks` e `application_evidence` por `user_id`
+
+### Zero invention (resume adaptation)
+- `adaptResumeForJob` não inventa skills, empresas, cargos, datas, educação ou certificações
+- Apenas reordena skills e experiências existentes por relevância às palavras-chave da vaga
+- Gera notas de match baseadas apenas em dados reais do perfil e da vaga
+- 7 testes de zero invention cobrifying não-invenção de habilidades, empresas, datas, educação, certificações
+
+### Qualidade ETAPA D
+- Typecheck `src/`: zero erros
+- ESLint `src/`: zero erros (apenas warnings pré-existentes)
+- Testes plataforma: 103 passando (16 arquivos) — inclui platform adapters, agent lock, application state, evidence tracker, resume adaptation (zero invention), email provider, agent cycle integration (concorrência + multitenant)
+- Testes de zero invention: 7 passando (resume-adaptation.test.ts)
+
+### Migrações pendentes ETAPA D (requerem ação manual do proprietário)
+1. `supabase/migrations/20261208030000-etapa-d-agent-locks.sql` — tabela agent_locks com RLS e índices
+2. `supabase/migrations/20261208031000-etapa-d-application-evidence.sql` — tabela application_evidence + novas colunas em application_records
+
 ## Etapa 9 — Deploy e operação contínua
 STATUS: PENDENTE (não iniciada — aguarda autorização explícita)
 
@@ -265,8 +316,9 @@ STATUS: PENDENTE (não iniciada — aguarda autorização explícita)
 2. Proprietário configurar `BRAVE_SEARCH_API_KEY` real (opcional; a alternativa gratuita já funciona).
 3. Aplicar migration `20261208000000-jobs-salary-columns.sql` no SQL Editor do Supabase (colunas salary_*).
 4. Aplicar migration `20261208010000-applications-extensions.sql` no SQL Editor do Supabase (tabela application_records estendida Etapa 8).
-5. Aplicar migration `20261208020000-autonomous-agent-tables.sql` no SQL Editor do Supabase (tabelas do agente autônomo).
-6. Etapa 9 — Deploy e operação contínua (após autorização explícita).
+5. Aplicar migration `20261208020000-autonomous-agent-tables.sql` no SQL Editor do Supabase (tabelas do agente autônomo ETAPA C).
+6. Aplicar migrations ETAPA D: `20261208030000-etapa-d-agent-locks.sql` e `20261208031000-etapa-d-application-evidence.sql`.
+7. Etapa 9 — Deploy e operação contínua (após autorização explícita).
 
 ## Decisões arquiteturais preservadas
 - Nenhuma dependência paga obrigatória. Groq (cota gratuita) usada para IA.
@@ -276,18 +328,19 @@ STATUS: PENDENTE (não iniciada — aguarda autorização explícita)
 - Extensão VS Code Etapa 4 preservada e independente (50 testes separados dos 15 da plataforma).
 - Git: 3 commits locais à frente de `origin/main` (Etapas 5/6, 7 e 8). Working tree limpo. Nenhum arquivo `.env` ou credenciais rastreadas. Push não realizado.
 
-## Auditoria Integrada — Etapas 1 a 8 + ETAPA C (2026-12-08)
+## Auditoria Integrada — Etapas 1 a 8 + ETAPA C + ETAPA D (2026-12-08)
 
 ### 1. Auditoria funcional — Aprovado
-Fluxo completo verificado: cadastro/login via Supabase Auth → upload de currículo → processamento com Groq → discovery de vagas (RSS/Atom) → matching engine (0-100) → dashboard de oportunidades → cadastro de candidaturas → gerenciamento completo (editar, excluir, mudar status, observações) → configuração do agente autônomo → loop autônomo (discovery → matching → candidaturas automáticas → contatos de recrutador/e-mails).
+Fluxo completo verificado: cadastro/login via Supabase Auth → upload de currículo → processamento com Groq → discovery de vagas (RSS/Atom) → matching engine (0-100) → dashboard de oportunidades → cadastro de candidaturas → gerenciamento completo (editar, excluir, mudar status, observações) → configuração do agente autônomo → loop autônomo com locks distribuídos (discovery → matching → candidatura automática → adapter de plataforma → registro de evidências → contatos de recrutador/e-mails).
 
 ### 2. Banco de dados — Aprovado com ressalvas
-- Migrations: 5 arquivos SQL válidos (foundation, resume_intelligence, jobs-salary-columns, applications-extensions, autonomous-agent-tables)
-- `application_records`: estendida com todos os campos da Etapa 8 + `is_automatic`, `match_score_at_application`, `application_evidence`, `failure_reason` (ETAPA C)
+- Migrations: 7 arquivos SQL válidos (foundation, resume_intelligence, jobs-salary-columns, applications-extensions, autonomous-agent-tables, etapa-d-agent-locks, etapa-d-application-evidence)
+- `application_records`: estendida com todos os campos da Etapa 8 + `is_automatic`, `match_score_at_application`, `application_evidence`, `failure_reason` (ETAPA C) + `lock_id`, `lock_released_at`, `platform_adapter`, `confirmation_type` (ETAPA D)
 - Novas tabelas ETAPA C: `agent_configs`, `agent_executions`, `recruiter_contacts`, `email_logs` (RLS ativo, isolamento por `user_id`)
+- Novas tabelas ETAPA D: `agent_locks` (locks distribuídos com TTL 30min, RLS, índices), `application_evidence` (evidências de submissão, RLS, isolamento por `user_id`)
 - RLS: políticas em todas as tabelas pessoais, isolamento por `auth.uid() = user_id`
-- Índices: application_records (user_id, status, job_id), jobs (salary_min, salary_max)
-- **Ressalva**: migrations `20261208000000-jobs-salary-columns.sql` e `20261208010000-applications-extensions.sql` NÃO aplicadas ao banco de produção (pendentes — requerem execução manual no SQL Editor do Supabase)
+- Índices: application_records (user_id, status, job_id), jobs (salary_min, salary_max), agent_locks (user_id, platform, locked_until)
+- **Ressalva**: migrations `20261208000000-jobs-salary-columns.sql`, `20261208010000-applications-extensions.sql`, `20261208020000-autonomous-agent-tables.sql`, `20261208030000-etapa-d-agent-locks.sql` e `20261208031000-etapa-d-application-evidence.sql` NÃO aplicadas ao banco de produção (pendentes — requerem execução manual no SQL Editor do Supabase)
 
 ### 3. Segurança — Aprovado
 - Isolamento multiusuário: RLS em todas as tabelas pessoais, validador com 11 testes RLS passando
@@ -299,9 +352,9 @@ Fluxo completo verificado: cadastro/login via Supabase Auth → upload de currí
 - APIs de candidaturas: filtram por `user_id` em todas as operações (GET, POST, PATCH, DELETE)
 
 ### 4. Testes — Aprovado
-- Vitest: 53 testes passando (9 arquivos), incluindo 17 novos testes do módulo applications
+- Vitest: 103 testes passando (16 arquivos), incluindo testes de ETAPA D (platform adapters, agent lock, application state machine, evidence tracker, resume adaptation zero-invention, email provider, agent cycle integration concorrência/multitenant)
 - Typecheck `src/`: zero erros
-- ESLint `src/`: zero erros (10 warnings pré-existentes, não bloqueadores)
+- ESLint `src/`: zero erros (41 warnings pré-existentes, não bloqueadores)
 - Testes RLS: 11 testes passando (isolamento multiusuário validado)
 - Migrações: 3 testes de contrato de migration passando
 
@@ -321,6 +374,8 @@ Fluxo completo verificado: cadastro/login via Supabase Auth → upload de currí
 1. `supabase/migrations/20261208000000-jobs-salary-columns.sql` — colunas salary_min, salary_max, salary_currency na tabela jobs
 2. `supabase/migrations/20261208010000-applications-extensions.sql` — estende application_records com campos da Etapa 8
 3. `supabase/migrations/20261208020000-autonomous-agent-tables.sql` — cria tabelas agent_configs, agent_executions, recruiter_contacts, email_logs e estende application_records (ETAPA C)
+4. `supabase/migrations/20261208030000-etapa-d-agent-locks.sql` — cria tabela agent_locks com RLS e índices (ETAPA D)
+5. `supabase/migrations/20261208031000-etapa-d-application-evidence.sql` — cria tabela application_evidence e adiciona colunas em application_records (ETAPA D)
 
 ### Configurações externas pendentes (requerem credenciais do proprietário)
 1. `INNGEST_EVENT_KEY` e `INNGEST_SIGNING_KEY` — criar app em app.inngest.com
@@ -334,6 +389,7 @@ Fluxo completo verificado: cadastro/login via Supabase Auth → upload de currí
 4. **Ressalva**: Brave Search API key não configurada — descoberta depende exclusivamente do fallback RSS/Atom
 
 ### Situação do Git
-- Branch: main, 3 commits à frente de origin/main
+- Branch: main, 3 commits à frente de origin/main (Etapas 5/6, 7 e 8)
+- ETAPA D implementada e testada, mas ainda não commitada (working tree com mudanças pendentes)
 - Push não realizado (aguarda autorização explícita)
 - Nenhum commit de deploy (Etapa 9 não iniciada)

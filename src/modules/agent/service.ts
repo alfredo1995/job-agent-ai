@@ -434,6 +434,12 @@ export async function createApplicationRecord(
     matchScoreAtApplication: number | null;
     applicationEvidence: string | null;
     failureReason: string | null;
+    platform?: string | null;
+    externalApplicationId?: string | null;
+    confirmationType?: string | null;
+    confirmationEvidence?: Record<string, unknown> | null;
+    submittedAt?: string | null;
+    submissionMethod?: string | null;
   },
 ): Promise<{ application: Record<string, unknown> | null; error: string | null }> {
   // Verificar duplicidade quando há job_id
@@ -471,6 +477,12 @@ export async function createApplicationRecord(
       match_score_at_application: data.matchScoreAtApplication,
       application_evidence: data.applicationEvidence,
       failure_reason: data.failureReason,
+      platform: data.platform ?? null,
+      external_application_id: data.externalApplicationId ?? null,
+      confirmation_type: data.confirmationType ?? null,
+      confirmation_evidence: data.confirmationEvidence ?? null,
+      submitted_at: data.submittedAt ?? null,
+      submission_method: data.submissionMethod ?? null,
     })
     .select()
     .single();

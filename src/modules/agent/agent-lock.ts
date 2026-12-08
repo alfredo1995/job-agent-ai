@@ -1,0 +1,105 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+export type LockType = "agent_cycle";
+
+export interface LockResult {
+  acquired: boolean;
+  lockId: string | null;
+  error: string | null;
+  released: boolean;
+}
+
+export const LOCK_TTL_MS = 30 * 60 * 1000; // 30 minutos
+
+export async function acquireLock(
+  supabase: SupabaseClient,
+  userId: string,
+  lockType: LockType = "agent_cycle",
+): Promise<LockResult> {
+  const lockId = crypto.randomUUID();
+  const expiresAt = new Date(Date.now() + LOCK_TTL_MS).toISOString();
+
+  // Tentar inserir um lock ativo. Se já existir um lock não liberado e não expirado, falha.
+  const { data: existing, error: selectError } = await supabase
+    .from("agent_locks")
+    .select("id, expires_at, released_at")
+    .eq("user_id", userId)
+    .eq("lock_type", lockType)
+    .is("released_at", null)
+    .maybeSingle();
+
+  if (selectError) {
+    return { acquired: false, lockId: null, error: selectError.message, released: false };
+  }
+
+  // Se existe lock ativo e não expirado, não adquire
+  if (existing) {
+    const expiresAtExisting = new Date(existing.expires_at).getTime();
+    if (Date.now() < expiresAtExisting) {
+      return { acquired: false, lockId: null, error: "Lock já ativo para este usuário.", released: false };
+    }
+    // Lock expirado - tentar liberar (liberação limpa)
+    await supabase
+      .from("agent_locks")
+      .update({ released_at: new Date().toISOString() })
+      .eq("id", existing.id);
+  }
+
+  const { error: insertError } = await supabase
+    .from("agent_locks")
+    .insert({
+      id: lockId,
+      user_id: userId,
+      lock_type: lockType,
+      locked_at: new Date().toISOString(),
+      expires_at: expiresAt,
+      released_at: null,
+    });
+
+  if (insertError) {
+    return { acquired: false, lockId: null, error: insertError.message, released: false };
+  }
+
+  return { acquired: true, lockId, error: null, released: false };
+}
+
+export async function releaseLock(
+  supabase: SupabaseClient,
+  lockId: string,
+): Promise<{ success: boolean; error: string | null }> {
+  const { error } = await supabase
+    .from("agent_locks")
+    .update({ released_at: new Date().toISOString() })
+    .eq("id", lockId)
+    .is("released_at", null);
+
+  if (error) {
+    return { success: false, error: error.message };
+  }
+  return { success: true, error: null };
+}
+
+export async function withLock<T>(
+  supabase: SupabaseClient,
+  userId: string,
+  lockType: LockType,
+  operation: () => Promise<T>,
+): Promise<{ result: T | null; lockReleased: boolean; error: string | null }> {
+  const lock = await acquireLock(supabase, userId, lockType);
+  if (!lock.acquired) {
+    return { result: null, lockReleased: false, error: lock.error };
+  }
+
+  try {
+    const result = await operation();
+    const released = await releaseLock(supabase, lock.lockId!);
+    return { result, lockReleased: released.success, error: null };
+  } catch (err) {
+    await releaseLock(supabase, lock.lockId!);
+    return {
+      result: null,
+      lockReleased: true,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
