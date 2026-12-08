@@ -218,15 +218,55 @@ Interessado, Preparando candidatura, Candidatura enviada, Em análise, Entrevist
 - ESLint: zero erros (apenas warnings de react-hooks/exhaustive-deps)
 - Testes plataforma: 36 passando (8 arquivos)
 
+## ETAPA C — Agente Autônomo
+STATUS: CONCLUÍDA (código implementado, migração pendente de aplicação no Supabase)
+
+### Arquivos
+| Arquivo | Descrição |
+|---------|-----------|
+| `supabase/migrations/20261208020000-autonomous-agent-tables.sql` | Migration criando `agent_configs`, `agent_executions`, `recruiter_contacts`, `email_logs`; estendendo `application_records` com `is_automatic`, `match_score_at_application`, `application_evidence`, `failure_reason` |
+| `src/modules/agent/schemas.ts` | Schemas Zod: agentConfigSchema, createAgentConfigSchema, updateAgentConfigSchema, agentExecutionSchema, recruiterContactSchema, createRecruiterContactSchema, emailLogSchema, createEmailLogSchema, agentStatusSchema; tipos AgentConfig, AgentExecution, etc. |
+| `src/modules/agent/service.ts` | Serviço: getAgentConfig, createAgentConfig, updateAgentConfig, toggleAgent, recordAgentExecution, getAgentExecutions, createRecruiterContact, getRecruiterContacts, markRecruiterContacted, createEmailLog, getEmailLogs, countApplicationsToday, countEmailsToday, getLatestResumeProfile, getActiveJobs, createApplicationRecord |
+| `src/modules/agent/resume-adaptation.ts` | Serviço `adaptResumeForJob` — adaptação de currículo sem inventar (reordena skills/experiências por relevância, palavras-chave enfatizadas, notas de match baseadas em dados reais) |
+| `src/app/api/agent-config/route.ts` | API GET/POST para configuração do agente |
+| `src/app/api/agent-config/[id]/route.ts` | API PATCH para atualizar configuração do agente |
+| `src/app/api/agent-control/route.ts` | API POST para ativar/pausar o agente |
+| `src/app/api/agent-executions/route.ts` | API GET para listar execuções do agente |
+| `src/app/api/agent-recruiter-contacts/route.ts` | API GET/POST para contatos de recrutador |
+| `src/app/api/agent-email-logs/route.ts` | API GET/POST para logs de e-mail |
+| `src/inngest/autonomous-agent-functions.ts` | Função `autonomousAgentLoop` (cron `0 * * * *`): discovery → matching → candidaturas automáticas → contatos de recrutador/e-mails; respeita `min_match_score`, limites diários, dedup por `job_id` |
+| `src/inngest/functions.ts` | Registra `autonomousAgentFunction` |
+| `src/app/page.tsx` | Página inicial minimalista: histórico de candidaturas, indicadores do agente, controle (ativar/pausar), busca, filtros, paginação, modal de detalhes |
+| `src/app/opportunities/page.tsx` | Atualizada: salvar como candidatura marca `is_automatic: true` e `application_method: "automatic"` (sem lista de aprovação) |
+
+### Funcionalidades do agente autônomo
+- Configuração do agente por usuário: roles desejadas, áreas, senioridade, localidades, modalidades, tipos de contrato, salário, idiomas, restrições, score mínimo, frequência de descoberta, limites diários (candidaturas/e-mails), auto-apply, auto-email, agente ativo/pausado
+- Loop horário (cron): para cada usuário com agente ativo, busca perfil do currículo, descobre vagas, calcula matching, cria candidaturas automáticas para vagas acima do score mínimo, busca/cria contatos de recrutador e registra e-mails pendentes
+- Respeita limites diários (`max_applications_per_day`, `max_emails_per_day`)
+- Dedup: não cria candidatura duplicada para o mesmo `job_id`
+- E-mails registrados como `pending` (não enviados sem provedor configurado)
+- Registro de execuções em `agent_executions` com métricas e erros
+
+### Controle do agente
+- Página inicial exibe status do agente (ativo/pausado) com indicador visual
+- Modal para ativar/pausar o agente
+- Exibição de configurações: score mínimo, limites diários, auto-apply, auto-email
+
+### Qualidade
+- Typecheck `src/`: zero erros
+- ESLint `src/`: zero erros (apenas warnings pré-existentes de imports não usados)
+- Testes plataforma: 53 passando (9 arquivos)
+
 ## Etapa 9 — Deploy e operação contínua
 STATUS: PENDENTE (não iniciada — aguarda autorização explícita)
 
 ## Próximas tarefas (ordem recomendada)
-1. Proprietário configurar `INNGEST_EVENT_KEY` e `INNGEST_SIGNING_KEY` reais (criar app em app.inngest.com) e validar workflow `processResumeRequested` ao vivo.
+1. Proprietário configurar `INNGEST_EVENT_KEY` e `INNGEST_SIGNING_KEY` reais (criar app em app.inngest.com) e validar workflow `autonomousAgentLoop` ao vivo.
 2. Proprietário configurar `BRAVE_SEARCH_API_KEY` real (opcional; a alternativa gratuita já funciona).
 3. Aplicar migration `20261208000000-jobs-salary-columns.sql` no SQL Editor do Supabase (colunas salary_*).
-4. Aplicar migration `20261208010000-applications-extensions.sql` no SQL Editor do Supabase (tabela application_records estendida).
-5. Etapa 9 — Deploy e operação contínua (após autorização explícita).
+4. Aplicar migration `20261208010000-applications-extensions.sql` no SQL Editor do Supabase (tabela application_records estendida Etapa 8).
+5. Aplicar migration `20261208020000-autonomous-agent-tables.sql` no SQL Editor do Supabase (tabelas do agente autônomo).
+6. Etapa 9 — Deploy e operação contínua (após autorização explícita).
 
 ## Decisões arquiteturais preservadas
 - Nenhuma dependência paga obrigatória. Groq (cota gratuita) usada para IA.
@@ -234,4 +274,66 @@ STATUS: PENDENTE (não iniciada — aguarda autorização explícita)
 - Não foi introduzido Python.
 - RLS em todas as tabelas pessoais; isolamento por `user_id`.
 - Extensão VS Code Etapa 4 preservada e independente (50 testes separados dos 15 da plataforma).
-- Nenhum commit realizado. Todas as alterações estão no working tree aguardando revisão.
+- Git: 3 commits locais à frente de `origin/main` (Etapas 5/6, 7 e 8). Working tree limpo. Nenhum arquivo `.env` ou credenciais rastreadas. Push não realizado.
+
+## Auditoria Integrada — Etapas 1 a 8 + ETAPA C (2026-12-08)
+
+### 1. Auditoria funcional — Aprovado
+Fluxo completo verificado: cadastro/login via Supabase Auth → upload de currículo → processamento com Groq → discovery de vagas (RSS/Atom) → matching engine (0-100) → dashboard de oportunidades → cadastro de candidaturas → gerenciamento completo (editar, excluir, mudar status, observações) → configuração do agente autônomo → loop autônomo (discovery → matching → candidaturas automáticas → contatos de recrutador/e-mails).
+
+### 2. Banco de dados — Aprovado com ressalvas
+- Migrations: 5 arquivos SQL válidos (foundation, resume_intelligence, jobs-salary-columns, applications-extensions, autonomous-agent-tables)
+- `application_records`: estendida com todos os campos da Etapa 8 + `is_automatic`, `match_score_at_application`, `application_evidence`, `failure_reason` (ETAPA C)
+- Novas tabelas ETAPA C: `agent_configs`, `agent_executions`, `recruiter_contacts`, `email_logs` (RLS ativo, isolamento por `user_id`)
+- RLS: políticas em todas as tabelas pessoais, isolamento por `auth.uid() = user_id`
+- Índices: application_records (user_id, status, job_id), jobs (salary_min, salary_max)
+- **Ressalva**: migrations `20261208000000-jobs-salary-columns.sql` e `20261208010000-applications-extensions.sql` NÃO aplicadas ao banco de produção (pendentes — requerem execução manual no SQL Editor do Supabase)
+
+### 3. Segurança — Aprovado
+- Isolamento multiusuário: RLS em todas as tabelas pessoais, validador com 11 testes RLS passando
+- Todas as APIs protegidas: verificação de `supabase.auth.getUser()` antes de qualquer operação
+- Autorização por recurso: todas as operações filtram por `user_id`
+- Validação Zod: schemas para criação, atualização e listagem de candidaturas
+- Arquivos privados: bucket `resumes` com RLS por pasta do usuário
+- Sem segredos no Git: `.env*` e `/.dev.vars*` no .gitignore, nenhum arquivo de credenciais rastreado
+- APIs de candidaturas: filtram por `user_id` em todas as operações (GET, POST, PATCH, DELETE)
+
+### 4. Testes — Aprovado
+- Vitest: 53 testes passando (9 arquivos), incluindo 17 novos testes do módulo applications
+- Typecheck `src/`: zero erros
+- ESLint `src/`: zero erros (10 warnings pré-existentes, não bloqueadores)
+- Testes RLS: 11 testes passando (isolamento multiusuário validado)
+- Migrações: 3 testes de contrato de migration passando
+
+### 5. Git — Aprovado
+- 3 commits locais à frente de `origin/main` (Etapas 5/6, 7 e 8)
+- Histórico limpo, mensagens descritivas
+- Nenhum arquivo .env ou credenciais rastreadas
+- Working tree: apenas PROJECT_STATUS.md modificado e service.test.ts untracked (não commitados)
+
+### 6. Regra de custo zero — Aprovado
+- Nenhuma dependência paga obrigatória
+- Groq (cota gratuita) para IA
+- Fallback gratuito RSS/Atom para descoberta quando Brave Search indisponível
+- Supabase free tier, Vercel/Cloudflare free tier para deploy
+
+### Migrations pendentes (requerem ação manual do proprietário)
+1. `supabase/migrations/20261208000000-jobs-salary-columns.sql` — colunas salary_min, salary_max, salary_currency na tabela jobs
+2. `supabase/migrations/20261208010000-applications-extensions.sql` — estende application_records com campos da Etapa 8
+3. `supabase/migrations/20261208020000-autonomous-agent-tables.sql` — cria tabelas agent_configs, agent_executions, recruiter_contacts, email_logs e estende application_records (ETAPA C)
+
+### Configurações externas pendentes (requerem credenciais do proprietário)
+1. `INNGEST_EVENT_KEY` e `INNGEST_SIGNING_KEY` — criar app em app.inngest.com
+2. `BRAVE_SEARCH_API_KEY` — opcional (fallback gratuito já implementado)
+3. `GROQ_API_KEY` — já configurado em desenvolvimento
+
+### Riscos para o deploy
+1. **Bloqueador**: Migrations SQL não aplicadas ao banco de produção — as Etapas 5, 6, 7 e 8 não funcionarão corretamente sem as colunas salary_* e as extensões de application_records
+2. **Bloqueador**: INNGEST_EVENT_KEY/SIGNING_KEY não configurados — processamento assíncrono e workflows não funcionam em produção
+3. **Ressalva**: Groq modelo `openai/gpt-oss-120b` não aceita `response_format: json_object` — JSON extraído via string parsing (funcional, mas menos robusto)
+4. **Ressalva**: Brave Search API key não configurada — descoberta depende exclusivamente do fallback RSS/Atom
+
+### Situação do Git
+- Branch: main, 3 commits à frente de origin/main
+- Push não realizado (aguarda autorização explícita)
+- Nenhum commit de deploy (Etapa 9 não iniciada)

@@ -6,6 +6,7 @@ import {
   discoverJobsForUser,
   matchJobsToResume,
 } from "@/inngest/job-discovery-functions";
+import { autonomousAgentLoop } from "@/inngest/autonomous-agent-functions";
 
 export const foundationHeartbeat = inngest.createFunction(
   {
@@ -132,5 +133,7 @@ export const recoverInterruptedResumes = inngest.createFunction(
     });
   },
 );
+
+export const autonomousAgentFunction = autonomousAgentLoop;
 
 export { discoverJobsScheduled, discoverJobsForUser, matchJobsToResume };
