@@ -41,18 +41,18 @@ export class SettingsPanel {
     SettingsPanel.currentPanel = new SettingsPanel(context, storage);
   }
 
-  private async handleMessage(message: any): Promise<void> {
+  private async handleMessage(message: Record<string, unknown>): Promise<void> {
     switch (message.type) {
       case "saveConfig": {
         const config = vscode.workspace.getConfiguration("ai-coding-agent");
-        await config.update("provider", message.provider, true);
-        await config.update("model", message.model, true);
-        await config.update("temperature", message.temperature, true);
-        await config.update("maxTokens", message.maxTokens, true);
-        await config.update("baseUrl", message.baseUrl, true);
+        await config.update("provider", message.provider as string, true);
+        await config.update("model", message.model as string, true);
+        await config.update("temperature", message.temperature as number, true);
+        await config.update("maxTokens", message.maxTokens as number, true);
+        await config.update("baseUrl", message.baseUrl as string, true);
 
         if (message.apiKey) {
-          await this.storage.setApiKey(message.provider, message.apiKey);
+          await this.storage.setApiKey(message.provider as string, message.apiKey as string);
         }
 
         vscode.window.showInformationMessage("Configurações salvas com sucesso.");

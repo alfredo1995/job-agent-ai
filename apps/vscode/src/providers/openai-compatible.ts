@@ -1,7 +1,33 @@
 import { ModelProvider } from "@/providers/model-provider";
 import { ChatCompletionRequest, ChatCompletionResponse } from "@/types";
 
+function validateBaseUrl(baseUrl: string): void {
+  if (!baseUrl) return;
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    throw new Error(`URL de base inválida: ${baseUrl}`);
+  }
+  if (!["http:", "https:"].includes(url.protocol)) {
+    throw new Error(`Protocolo não suportado: ${url.protocol}. Use http:// ou https://.`);
+  }
+  if (url.username || url.password) {
+    throw new Error("Credenciais embutidas na URL não são permitidas.");
+  }
+}
+
 export class OpenAICompatibleProvider extends ModelProvider {
+  constructor(config: {
+    baseUrl: string;
+    apiKey: string;
+    model: string;
+    temperature: number;
+    maxTokens: number;
+  }) {
+    super(config);
+    validateBaseUrl(this.baseUrl);
+  }
   getHeaders(): Record<string, string> {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",

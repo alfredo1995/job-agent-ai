@@ -94,7 +94,7 @@ begin
   ) then
     alter table public.resume_profiles
       add constraint resume_profiles_resume_id_key unique (resume_id);
-  end;
+  end if;
 end;
 $$;
 

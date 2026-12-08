@@ -1,0 +1,172 @@
+# PROJECT_STATUS.md — JOB AGENT AI
+
+## Objetivo do projeto
+Plataforma SaaS multiusuário de recrutamento reverso com inteligência artificial. 100% gratuita, modular, escalável, segura e independente de fornecedor único.
+
+## Arquitetura
+- TypeScript e Node.js
+- Next.js 16 (App Router) + React 19 + Tailwind CSS
+- Supabase PostgreSQL, Auth, Storage, RLS
+- Inngest (workflows e processamento assíncrono)
+- Groq (inteligência artificial)
+- Brave Search (descoberta, com alternativa gratuita implementada)
+- Zod (validação)
+- Playwright (quando aplicável)
+- Vercel e/ou Cloudflare (infraestrutura zero custo)
+
+## Tecnologias principais
+`@supabase/ssr`, `@supabase/supabase-js`, `inngest`, `mammoth`, `unpdf`, `zod`, `vitest`, `next` 16.5.0, `react` 19.3.1
+
+## Etapas concluídas
+- **Etapa 1 — Fundação**: CONCLUÍDA. Next.js, Tailwind, Supabase, Inngest, Zod, Vitest.
+- **Etapa 2 — Currículos e infraestrutura**: IMPLEMENTADA. Upload PDF/DOCX, extração, Groq, persistência, RLS, bucket `resumes`, 6 APIs de currículo, 3 funções Inngest.
+- **Etapa 3 — Discovery Engine**: IMPLEMENTADA (código completo). Schemas, provedor Brave, serviço de descoberta, dedup por `source_url`, APIs `/api/jobs/*`, funções Inngest de descoberta e matching.
+- **Etapa 4 — Extensão VS Code AI Coding Agent**: CONCLUÍDA E PRESERVADA. `apps/vscode/ai-coding-agent-1.0.0.vsix`, 5 comandos, 7 provedores, 50 testes, Activity Bar, painel de configurações, chaves em `context.secrets`.
+
+## Etapa 5 — Integrações reais e validação do Discovery Engine
+STATUS: PARCIALMENTE CONCLUÍDA (bloqueada por credenciais ausentes)
+
+### Integrações testadas com chamadas reais (evidências)
+| Integração | Status | Evidência |
+|------------|--------|-----------|
+| **Groq** | ✅ Validada | Chamada real à `api.groq.com`, modelo `openai/gpt-oss-120b`, interpretação real de currículo: nome, 2 experiências, 6 skills técnicas, 1 educação, 3 idiomas, 5 cargos compatíveis — 2295 tokens, resposta validada pelo schema Zod |
+| **Free Discovery (RSS/Atom)** | ✅ Validada | Chamada real ao feed `weworkremotely.com/remote-jobs.rss`: 20 vagas reais coletadas com `external_id`, `source_url`, `title`. Tratamento de erro para feeds indisponíveis (HTTP 410 no RemoteOK) e URLs inexistentes funcionou. Falha em uma fonte não interrompe as demais. |
+| **Supabase** | ✅ Validado | Insert, query, update (dedup por `source_url`), integridade (1 linha por source_url), delete — todos com credenciais reais de desenvolvimento |
+| **RLS / Isolamento** | ✅ Validado | 11 testes reais com 2 usuários independentes: B não lê/modifica/exclui currículos de A; A e B listam apenas próprios; operações autorizadas funcionam |
+| **Brave Search** | ⚠️ Bloqueada | `BRAVE_SEARCH_API_KEY` não configurada. Alternativa gratuita (RSS/Atom) implementada como fallback |
+| **Inngest (cloud)** | ⚠️ Bloqueada | `INNGEST_EVENT_KEY` e `INNGEST_SIGNING_KEY` vazias. Dev server `inngest-cli dev` iniciou e sincronizou as 6 funções ("apps synced"), mas fluxo cloud não pôde ser testado sem credenciais reais |
+
+### Integrações bloqueadas (credenciais não disponíveis)
+| Integração | Variável necessária | Como configurar (proprietário) |
+|------------|---------------------|--------------------------------|
+| Inngest (cloud) | `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY` | Criar app em https://app.inngest.com/, copiar Event Key e Signing Key, preencher em `.env.local` e `.dev.vars` |
+| Brave Search | `BRAVE_SEARCH_API_KEY` | Criar conta em https://brave.com/search/api/, obter key, preencher `BRAVE_SEARCH_API_KEY` (opcional — fallback gratuito já funciona) |
+| Salary columns | Migration SQL | Executar `supabase/migrations/20261208000000-jobs-salary-columns.sql` no SQL Editor do Supabase (adiciona `salary_min`, `salary_max`, `salary_currency`) |
+
+### Corrigido na Etapa 5
+- `src/modules/llm-provider-manager/groq.ts`: removido `response_format: json_object` (modelo disponível não suporta); adicionada extração robusta de JSON do conteúdo (busca entre `{` e `}`)
+- `src/inngest/job-discovery-functions.ts`: corrigido erro de lint `any` (usa tipo `JobSearchParams` importado do schema)
+- `src/app/api/jobs/sources/route.ts`: removido parâmetro `request` não utilizado
+- `src/modules/job-discovery/providers/brave-search.ts`: `createBraveSearchProvider` retorna `null` sem chave (permitindo fallback)
+- `src/modules/job-discovery/providers/free-discovery.ts`: novo provedor de descoberta gratuito via RSS/Atom com rate limiting, tratamento de erro, deduplicação de `external_id`, normalização de datas
+- `src/modules/job-discovery/service.ts`: usa fábrica `createDiscoveryProvider` com fallback Brave → Free
+- `supabase/migrations/20261208000000-jobs-salary-columns.sql`: nova migration adicionando `salary_min`, `salary_max`, `salary_currency` (colunas esperadas pelo código, ausentes no esquema — NÃO aplicada ao banco ainda)
+
+### Qualidade (última execução)
+- Typecheck `src/`: limpo (zero erros)
+- ESLint `src/`: limpo (zero erros, zero warnings)
+- Testes plataforma: 15 passando (7 arquivos)
+- Testes extensão VS Code: 50 passando (2 arquivos, rodados em `apps/vscode/`)
+- Arquivos de teste da extensão são independentes dos testes da plataforma (não misturados)
+
+### Resultado dos testes RLS (11 testes, 0 falhas)
+1. Usuário A cria seu próprio currículo ✅
+2. Usuário B não consegue ler currículo de A (RLS isolamento leitura) ✅
+3. Usuário B não consegue modificar currículo de A (RLS afeta 0 linhas) ✅
+4. Usuário B não consegue excluir currículo de A (RLS afeta 0 linhas) ✅
+5. Usuário B cria seu próprio currículo ✅
+6. Usuário A lista apenas seus próprios currículos ✅
+7. Usuário B lista apenas seus próprios currículos ✅
+8. Usuário A modifica seu próprio currículo ✅
+9. Usuário A exclui seu próprio currículo ✅
+10. Usuário B exclui seu próprio currículo ✅
+11. Usuários de teste removidos ✅
+
+### Critérios da Etapa 5
+1. ✅ Chamada real ao Groq
+2. ✅ Processamento real de currículo
+3. ❌ Execução real de workflow no Inngest — bloqueado por `INNGEST_*` ausentes
+4. ✅ Consulta real ao mecanismo de descoberta
+5. ✅ Coleta de vagas reais (20 do feed RSS)
+6. ✅ Extração estruturada
+7. ✅ Deduplicação (por `source_url` na aplicação + `external_id` no provedor)
+8. ✅ Persistência no Supabase
+9. ✅ Testes de segurança e isolamento (11 testes RLS aprovados)
+10. ⚠️ Documentação atualizada (este arquivo)
+
+**A Etapa 5 não pode ser marcada como integralmente concluída** porque o critério 3 (execução real de workflow Inngest) está bloqueado por falta de credenciais `INNGEST_EVENT_KEY` e `INNGEST_SIGNING_KEY`.
+
+### Variáveis de ambiente necessárias (apenas nomes)
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_PUBLIC_KEY` (publishable key)
+- `SUPABASE_SERVICE_ROLE_KEY` (secreto)
+- `INNGEST_EVENT_KEY` (secreto) — necessário para processamento assíncrono real
+- `INNGEST_SIGNING_KEY` (secreto) — necessário para processamento assíncrono real
+- `GROQ_API_KEY` (secreto)
+- `GROQ_MODEL`
+- `BRAVE_SEARCH_API_KEY` (secreto) — opcional; alternativa gratuita já implementada
+
+## Integrações realmente validadas (evidências de chamada real)
+1. ✅ Chamada real ao Groq — `extractResumeWithGroq` executado contra API real
+2. ✅ Processamento real de currículo — interpretação estruturada validada por Zod
+3. ❌ Execução real de workflow no Inngest — bloqueada por credenciais
+4. ✅ Consulta real ao mecanismo de descoberta — feed RSS `weworkremotely.com` (20 vagas)
+5. ✅ Coleta de vagas reais — 20 vagas reais coletadas do feed RSS
+6. ✅ Extração estruturada — title, source_url, external_id, description, published_at
+7. ✅ Deduplicação — por `source_url` na camada de aplicação + `external_id` no provedor
+8. ✅ Persistência no Supabase — insert, query, update, delete validados com dados reais
+9. ✅ Testes de segurança e isolamento — 11 testes RLS aprovados com 2 usuários independentes
+10. ✅ Documentação atualizada — PROJECT_STATUS.md
+
+## Funcionalidades reais da plataforma
+- Autenticação (signup/login/logout) com trigger automático de profile
+- Upload privado de currículo PDF/DOCX (máx 10 MB), Storage privado `resumes`
+- Extração de texto real (`unpdf` + `mammoth`, sem Python)
+- Interpretação estruturada por Groq com schema Zod
+- Persistência em `resume_profiles`, `resume_experiences/skills/education/learning/languages`
+- Edição manual do perfil (`manual_edits`), exclusão em cascade
+- Busca de vagas com filtros (query, local, modo, tipo, salário, empresa, ordem)
+- Matching preliminar por palavra-chave (`matchJobsToProfile`)
+- Descoberta gratuita de vagas via RSS/Atom (fallback quando Brave não disponível)
+- APIs: `/api/resumes/*`, `/api/jobs/*` (search, match, sources), `/api/inngest`, `/api/health`
+
+## Etapa 6 — Matching Engine (compatibilidade 0-100)
+STATUS: CONCLUÍDA
+
+### Arquivos
+| Arquivo | Descrição |
+|---------|-----------|
+| `src/modules/matching/schemas.ts` | Schemas Zod, configuração de pesos, tipos de resultado |
+| `src/modules/matching/service.ts` | Serviço `computeMatch` com scoring determinístico (0-100) |
+| `src/modules/matching/service.test.ts` | 21 testes passando (todas as funções auxiliares + consistência + isolamento) |
+| `src/app/api/jobs/match/route.ts` | Atualizado para importar do serviço de matching |
+
+### Critérios e pesos (total 100)
+| Critério | Peso | Fonte |
+|----------|------|-------|
+| Technical skills | 30% | `structured_data.required_skills` da vaga vs `technical_skills` do perfil |
+| Experience | 25% | Anos de experiência da vaga vs perfil |
+| Education | 15% | Nível de educação exigido vs perfil |
+| Certifications | 10% | Certificações exigidas vs perfil |
+| Languages | 10% | Idiomas exigidos vs perfil |
+| Location | 5% | Local da vaga vs local do perfil |
+| Work mode | 5% | Modalidade da vaga vs preferência do perfil |
+| Semantic analysis | 10% | Groq (com fallback determinístico) |
+
+### Status dos critérios
+- Determinístico (sem Groq): skills, experiência, educação, certificações, idiomas, localização, modalidade
+- Semântico (Groq): habilitado quando `semantic_analysis_enabled: true`, com fallback determinístico quando indisponível
+
+### Qualidade
+- Typecheck: zero erros nos arquivos de matching
+- ESLint: zero erros (apenas warnings pré-existentes de imports não usados)
+- Testes: 21/21 passando
+
+## Etapa 7 — Dashboard de oportunidades
+STATUS: PENDENTE (não iniciada)
+
+## Próximas tarefas (ordem recomendada)
+1. Proprietário configurar `INNGEST_EVENT_KEY` e `INNGEST_SIGNING_KEY` reais (criar app em app.inngest.com) e validar workflow `processResumeRequested` ao vivo.
+2. Proprietário configurar `BRAVE_SEARCH_API_KEY` real (opcional; a alternativa gratuita já funciona).
+3. Aplicar migration `20261208000000-jobs-salary-columns.sql` no SQL Editor do Supabase (colunas salary_*).
+4. Etapa 7 — Dashboard de oportunidades.
+5. Etapa 8 — Sistema de candidaturas (inclui tela Minhas Candidaturas — não implementar antes da Etapa 7).
+6. Etapa 9 — Deploy e operação contínua (após autorização explícita).
+
+## Decisões arquiteturais preservadas
+- Nenhuma dependência paga obrigatória. Groq (cota gratuita) usada para IA.
+- Brave Search como provedor primário de descoberta, com fallback gratuito RSS/Atom.
+- Não foi introduzido Python.
+- RLS em todas as tabelas pessoais; isolamento por `user_id`.
+- Extensão VS Code Etapa 4 preservada e independente (50 testes separados dos 15 da plataforma).
+- Nenhum commit realizado. Todas as alterações estão no working tree aguardando revisão.

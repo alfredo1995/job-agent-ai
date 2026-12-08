@@ -1,7 +1,6 @@
 import * as vscode from "vscode";
 
 const SECRET_KEY = "ai-coding-agent-api-key";
-const CONFIG_KEY = "ai-coding-agent.model-config";
 
 export class ConfigStorage {
   private context: vscode.ExtensionContext;

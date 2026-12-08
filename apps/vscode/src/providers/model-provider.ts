@@ -99,7 +99,8 @@ export abstract class ModelProvider {
     }
   }
 
-  protected extractStreamContent(parsed: unknown): string | null {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  protected extractStreamContent(_parsed: unknown): string | null {
     return null;
   }
 }

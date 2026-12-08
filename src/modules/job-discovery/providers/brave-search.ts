@@ -111,7 +111,7 @@ export class BraveSearchProvider {
   }
 
   private normalizeResults(results: BraveSearchResult[], params: JobSearchParams): Job[] {
-    return results.map((result, index) => {
+    return results.map((result) => {
       const salary = this.extractSalary(result.description);
       const location = this.extractLocation(result.description, params.location);
       const workMode = this.extractWorkMode(result.description, params.work_mode);
@@ -264,10 +264,10 @@ export class BraveSearchProvider {
   }
 }
 
-export function createBraveSearchProvider(): BraveSearchProvider {
+export function createBraveSearchProvider(): BraveSearchProvider | null {
   const apiKey = process.env.BRAVE_SEARCH_API_KEY;
   if (!apiKey) {
-    throw new Error("BRAVE_SEARCH_API_KEY não configurada.");
+    return null;
   }
   return new BraveSearchProvider(apiKey);
 }

@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { ConfigStorage } from "@/config/storage";
 import { createProvider } from "@/providers";
-import { PROVIDER_CONFIGS, AIProvider } from "@/types";
+import { AIProvider } from "@/types";
 import { SettingsPanel } from "@/webview/settings";
 
 export function activate(context: vscode.ExtensionContext): void {

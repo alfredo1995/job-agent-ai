@@ -2,7 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { jobSourceSchema } from "@/modules/job-discovery/schemas";
 import { getJobSources, upsertJobSource } from "@/modules/job-discovery/service";
 
-export async function GET(request: Request) {
+export async function GET() {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createBraveSearchProvider } from "@/modules/job-discovery/providers/brave-search";
+import { createDiscoveryProvider } from "@/modules/job-discovery/providers/free-discovery";
 import { Job, JobSource, JobSearchParams, jobSchema, jobSourceSchema } from "@/modules/job-discovery/schemas";
 
 export async function discoverJobs(
@@ -7,7 +7,7 @@ export async function discoverJobs(
   userId: string,
   params: JobSearchParams,
 ): Promise<Job[]> {
-  const provider = createBraveSearchProvider();
+  const provider = createDiscoveryProvider();
   const jobs = await provider.search(params);
 
   const savedJobs: Job[] = [];

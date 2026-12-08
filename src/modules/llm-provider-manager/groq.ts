@@ -55,7 +55,6 @@ ${text.slice(0, 30_000)}`;
         body: JSON.stringify({
           model,
           temperature: 0,
-          response_format: { type: "json_object" },
           messages: [
             {
               role: "system",
@@ -85,7 +84,13 @@ ${text.slice(0, 30_000)}`;
         throw new Error("Groq retornou uma resposta sem conteúdo.");
       }
 
-      const parsed = JSON.parse(content);
+      const jsonStart = content.indexOf("{");
+      const jsonEnd = content.lastIndexOf("}");
+      if (jsonStart === -1 || jsonEnd === -1 || jsonEnd <= jsonStart) {
+        throw new Error("Groq não retornou um objeto JSON válido.");
+      }
+      const jsonText = content.slice(jsonStart, jsonEnd + 1);
+      const parsed = JSON.parse(jsonText);
       return {
         profile: resumeProfileSchema.parse(parsed),
         model,

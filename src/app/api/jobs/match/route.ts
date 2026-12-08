@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { matchJobsToProfile } from "@/modules/job-discovery/service";
+import { matchJobsToProfile } from "@/modules/matching/service";
 
 export async function POST(request: Request) {
   try {

@@ -1,7 +1,7 @@
 import { inngest } from "@/inngest/client";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { discoverJobs, getJobSources, updateJobSourceStats } from "@/modules/job-discovery/service";
-import { jobDiscoveryConfigSchema } from "@/modules/job-discovery/schemas";
+import { jobDiscoveryConfigSchema, type JobSearchParams } from "@/modules/job-discovery/schemas";
 
 export const discoverJobsScheduled = inngest.createFunction(
   {
@@ -70,7 +70,7 @@ export const discoverJobsForUser = inngest.createFunction(
 
       const supabase = createAdminClient();
 
-      const jobs = await discoverJobs(supabase, payload.userId, payload.params as any);
+      const jobs = await discoverJobs(supabase, payload.userId, payload.params as JobSearchParams);
 
       return { jobs_discovered: jobs.length, jobs };
     });
