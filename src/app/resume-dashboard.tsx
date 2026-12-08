@@ -253,9 +253,17 @@ export default function ResumeDashboard() {
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-sky-400">Etapa 2</p>
             <h1 className="mt-2 text-3xl font-bold">Currículo inteligente</h1>
           </div>
-          <button onClick={signOut} className="rounded-lg border border-slate-700 px-4 py-2 text-sm">
-            Sair
-          </button>
+          <div className="flex items-center gap-2">
+            <a
+              href="/opportunities"
+              className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:text-slate-100"
+            >
+              Oportunidades
+            </a>
+            <button onClick={signOut} className="rounded-lg border border-slate-700 px-4 py-2 text-sm">
+              Sair
+            </button>
+          </div>
         </header>
 
         {message && (

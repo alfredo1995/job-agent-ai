@@ -153,15 +153,39 @@ STATUS: CONCLUÍDA
 - Testes: 21/21 passando
 
 ## Etapa 7 — Dashboard de oportunidades
+STATUS: CONCLUÍDA
+
+### Arquivo
+| Arquivo | Descrição |
+|---------|-----------|
+| `src/app/opportunities/page.tsx` | Página de oportunidades com lista de currículos, busca de matches via `/api/jobs/match`, exibição de score, breakdown por critério, requisitos atendidos/não atendidos, gaps, justificativa e link para vaga original |
+
+### Funcionalidades
+- Autenticação via Supabase (redireciona para login se não autenticado)
+- Lista de currículos do usuário (GET `/api/resumes`)
+- Seleção de currículo para busca de vagas
+- Busca de matches via POST `/api/jobs/match` com `resumeId` e `limit`
+- Exibição de score de compatibilidade (0-100) com cor por faixa (verde ≥70, amarelo ≥40, vermelho <40)
+- Breakdown visual por critério com barra de progresso
+- Requisitos atendidos (verde), não atendidos (rosa) e gaps (âmbar)
+- Justificativa textual gerada pelo matching engine
+- Link "Abrir vaga original" para `source_url`
+- Link "Oportunidades" no header do dashboard de currículos
+
+### Qualidade
+- Typecheck: zero erros
+- ESLint: zero erros
+- Testes plataforma: 36 passando (8 arquivos)
+
+## Etapa 8 — Sistema de candidaturas
 STATUS: PENDENTE (não iniciada)
 
 ## Próximas tarefas (ordem recomendada)
 1. Proprietário configurar `INNGEST_EVENT_KEY` e `INNGEST_SIGNING_KEY` reais (criar app em app.inngest.com) e validar workflow `processResumeRequested` ao vivo.
 2. Proprietário configurar `BRAVE_SEARCH_API_KEY` real (opcional; a alternativa gratuita já funciona).
 3. Aplicar migration `20261208000000-jobs-salary-columns.sql` no SQL Editor do Supabase (colunas salary_*).
-4. Etapa 7 — Dashboard de oportunidades.
-5. Etapa 8 — Sistema de candidaturas (inclui tela Minhas Candidaturas — não implementar antes da Etapa 7).
-6. Etapa 9 — Deploy e operação contínua (após autorização explícita).
+4. Etapa 8 — Sistema de candidaturas (inclui tela Minhas Candidaturas).
+5. Etapa 9 — Deploy e operação contínua (após autorização explícita).
 
 ## Decisões arquiteturais preservadas
 - Nenhuma dependência paga obrigatória. Groq (cota gratuita) usada para IA.
