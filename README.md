@@ -27,6 +27,13 @@ As credenciais externas não são incluídas no projeto.
 ## Comandos
 
 ```powershell
+
+cd $env:USERPROFILE\Documents
+git clone https://github.com/alfredo1995/job-agent-ai.git
+cd job-agent-ai
+npm.cmd install
+npm.cmd run dev
+
 npm run dev
 npm run test
 npm run lint
