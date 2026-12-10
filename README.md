@@ -4,24 +4,12 @@ Plataforma SaaS em Node.js e TypeScript para descoberta autônoma de vagas, aná
 
 ```
 Fluxo esperado do agente
-1. Configuração inicial
-   
-   Usuário cadastra currículo, cargos desejados, localização, salário e preferências.
-2. Análise inteligente
-   
-   IA interpreta o currículo e constrói um perfil profissional estruturado.
-3. Busca contínua
-   
-   Agente procura vagas em múltiplas fontes, sem depender do navegador aberto.
-4. Avaliação automática
-   
-   Analisa compatibilidade, requisitos, salário, localização e senioridade.
-5. Candidatura automática
-   
-   Preenche formulários e envia candidaturas quando permitido, usando informações verdadeiras do currículo.
-6. Acompanhamento
-   
-   Registra envios comprovados, acompanha respostas e atualiza os status.
+1. Configuração inicial (Usuário cadastra currículo, cargos desejados e preferências).
+2. Análise inteligente (IA interpreta o currículo e constrói um perfil estruturado).
+3. Busca contínua (Agente procura vagas em múltiplas fontes).
+4. Avaliação automática (Analisa compatibilidade, requisitos, salário, localização e senioridade).
+5. Candidatura automática (Preenche formulários e envia candidaturas, com informações do currículo).
+6. Acompanhamento (Registra envios comprovados, acompanha respostas e atualiza os status).
 
 ```
 
