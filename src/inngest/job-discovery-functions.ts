@@ -1,7 +1,7 @@
 import { inngest } from "@/inngest/client";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { discoverJobs, getJobSources, updateJobSourceStats } from "@/modules/job-discovery/service";
-import { jobDiscoveryConfigSchema, type JobSearchParams } from "@/modules/job-discovery/schemas";
+import type { JobSearchParams } from "@/modules/job-discovery/schemas";
 
 export const discoverJobsScheduled = inngest.createFunction(
   {
@@ -12,14 +12,9 @@ export const discoverJobsScheduled = inngest.createFunction(
     return step.run("discover-jobs", async () => {
       const supabase = createAdminClient();
 
-      const config = jobDiscoveryConfigSchema.parse({
-        brave_search_api_key: process.env.BRAVE_SEARCH_API_KEY,
-        default_search_params: {},
-        max_results_per_source: 50,
-        discovery_interval_minutes: 60,
-        enable_ai_extraction: true,
-        min_reliability_threshold: 30,
-      });
+      // Brave Search é opcional: sem a key, createDiscoveryProvider
+      // faz fallback automático para feeds RSS/Atom gratuitos.
+      const maxResultsPerSource = 50;
 
       const sources = await getJobSources(supabase);
       const activeSources = sources.filter((s) => s.status === "active");
@@ -27,11 +22,35 @@ export const discoverJobsScheduled = inngest.createFunction(
       let totalDiscovered = 0;
       let totalErrors = 0;
 
+      if (activeSources.length === 0) {
+        // Nenhuma fonte cadastrada (estado atual em produção): o loop por
+        // fontes não executaria descoberta alguma. Fazer uma passada
+        // única pelo provedor gratuito (que ignora query/source) para o
+        // cron continuar populando vagas mesmo sem job_sources — o loop
+        // do agente autônomo já prova esse caminho.
+        try {
+          const jobs = await discoverJobs(supabase, "scheduled-discovery", {
+            limit: maxResultsPerSource,
+            page: 1,
+            sort_by: "date",
+            sort_order: "desc",
+          });
+          totalDiscovered = jobs.length;
+        } catch {
+          totalErrors += 1;
+        }
+        return {
+          sources_processed: 0,
+          jobs_discovered: totalDiscovered,
+          errors: totalErrors,
+        };
+      }
+
       for (const source of activeSources) {
         try {
           const jobs = await discoverJobs(supabase, source.id, {
             query: source.category ?? undefined,
-            limit: config.max_results_per_source,
+            limit: maxResultsPerSource,
             page: 1,
             sort_by: "date",
             sort_order: "desc",
@@ -84,27 +103,23 @@ export const matchJobsToResume = inngest.createFunction(
     idempotency: "event.data.requestId",
   },
   async ({ event, step }) => {
-    return step.run("match-jobs-to-resume", async () => {
-      const payload = event.data as {
-        userId: string;
-        resumeId: string;
-        limit: number;
-        requestId: string;
-      };
+    const payload = event.data as {
+      userId: string;
+      resumeId: string;
+      limit: number;
+      requestId: string;
+    };
 
+    // Steps apenas no nível raiz: step.run aninhado dentro de step.run
+    // trava no Cloudflare Workers (ver autonomous-agent-functions.ts).
+    const matches = await step.run("find-matches", async () => {
       const supabase = createAdminClient();
-
-      const matches = await step.run("find-matches", async () => {
-        const { matchJobsToProfile } = await import("@/modules/job-discovery/service");
-        return matchJobsToProfile(supabase, payload.userId, payload.resumeId, payload.limit);
-      });
-
-      await step.run("save-matches", async () => {
-        // Store matches in a user-specific table or return them
-        return matches;
-      });
-
-      return { matches_found: matches.length, matches };
+      const { matchJobsToProfile } = await import("@/modules/job-discovery/service");
+      return matchJobsToProfile(supabase, payload.userId, payload.resumeId, payload.limit);
     });
+
+    await step.run("save-matches", async () => matches);
+
+    return { matches_found: matches.length, matches };
   },
 );

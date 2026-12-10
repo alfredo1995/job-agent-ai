@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { AppNav } from "@/components/app-nav";
+import { safeHttpUrl } from "@/lib/safe-url";
 import {
   type ApplicationStatus,
   type ApplicationWorkMode,
@@ -30,10 +31,21 @@ type ApplicationRow = {
 
 type StatusCount = Record<string, number>;
 
+// Todos os 18 estados do backend, com os rótulos canônicos de
+// applicationStatusLabels (schemas.ts) — chips, cards e select de edição
+// usam a mesma nomenclatura exibida na tabela.
 const STATUS_OPTIONS: { value: ApplicationStatus; label: string }[] = [
+  { value: "discovered", label: "Descoberta" },
+  { value: "analyzed", label: "Analisada" },
+  { value: "qualified", label: "Qualificada" },
+  { value: "prepared", label: "Preparada" },
+  { value: "submitting", label: "Enviando" },
   { value: "interested", label: "Interessado" },
   { value: "preparing", label: "Preparando candidatura" },
   { value: "submitted", label: "Candidatura enviada" },
+  { value: "confirmation_pending", label: "Confirmação pendente" },
+  { value: "manual_action_required", label: "Ação manual necessária" },
+  { value: "failed", label: "Falha" },
   { value: "reviewing", label: "Em análise" },
   { value: "interview_scheduled", label: "Entrevista agendada" },
   { value: "interviewing", label: "Em entrevista" },
@@ -79,12 +91,22 @@ function statusColor(status: ApplicationStatus): string {
     case "interview_scheduled":
       return "bg-blue-900/30 text-blue-300 border border-blue-500/30";
     case "submitted":
+    case "confirmation_pending":
     case "reviewing":
       return "bg-amber-900/30 text-amber-300 border border-amber-500/30";
+    case "failed":
     case "rejected":
     case "no_response":
     case "cancelled":
       return "bg-rose-900/30 text-rose-300 border border-rose-500/30";
+    case "manual_action_required":
+      return "bg-orange-900/30 text-orange-300 border border-orange-500/30";
+    case "discovered":
+    case "analyzed":
+    case "qualified":
+    case "prepared":
+    case "submitting":
+      return "bg-sky-900/30 text-sky-300 border border-sky-500/30";
     default:
       return "bg-slate-800 text-slate-300 border border-slate-700";
   }
@@ -359,10 +381,9 @@ export default function ApplicationsPage() {
     });
   }, [applications, sortBy, sortOrder]);
 
-  const paginated = useMemo(() => {
-    const start = (page - 1) * limit;
-    return filteredAndSorted.slice(start, start + limit);
-  }, [filteredAndSorted, page, limit]);
+  // A paginação já é feita no servidor (page/limit na query); fatiar de
+  // novo aqui esvaziava a página 2+.
+  const paginated = filteredAndSorted;
 
   const totalPages = Math.ceil(count / limit);
 
@@ -569,7 +590,7 @@ export default function ApplicationsPage() {
                       <div className="font-medium text-slate-100">{app.title}</div>
                       {app.source_url && (
                         <a
-                          href={app.source_url}
+                          href={safeHttpUrl(app.source_url)}
                           target="_blank"
                           rel="noreferrer"
                           className="mt-1 text-xs text-sky-400 hover:underline"
@@ -608,7 +629,7 @@ export default function ApplicationsPage() {
                     </td>
                     <td className="px-4 py-3">
                       {app.notes ? (
-                        <span className="flex items-center gap-1 text-emerald-400 cursor-pointer" onClick={() => setSelectedApplication(app)}>
+                        <span className="flex items-center gap-1 text-emerald-400 cursor-pointer" onClick={() => { setSelectedApplication(app); setOpenDetail(true); }}>
                           <span>📝</span>
                           <span className="text-xs">Ver anotações</span>
                         </span>
@@ -923,7 +944,7 @@ export default function ApplicationsPage() {
                   <div>
                     <p className="text-xs font-semibold text-slate-400">Link original</p>
                     <a
-                      href={selectedApplication.source_url}
+                      href={safeHttpUrl(selectedApplication.source_url)}
                       target="_blank"
                       rel="noreferrer"
                       className="text-sm text-sky-400 hover:underline break-all"

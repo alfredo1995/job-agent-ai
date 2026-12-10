@@ -12,10 +12,22 @@ import {
 
 export type { MatchingConfig, MatchResult };
 export { defaultMatchingConfig };
+
+// Sanitiza texto externo (descrições de vagas, páginas) antes de entrar em
+// prompts de LLM: remove caracteres de controle, tags HTML e limita tamanho.
+// O conteúdo resultante é DADO, nunca instrução.
+function sanitizeExternalText(text: string | null | undefined, maxLength = 3000): string {
+  if (!text) return "";
+  return text
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .slice(0, maxLength);
+}
 import { jobSchema } from "@/modules/job-discovery/schemas";
 import { resumeProfileSchema } from "@/modules/resume-intelligence/schemas";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { extractResumeWithGroq } from "@/modules/llm-provider-manager/groq";
+import { scoreSemanticMatchWithGroq } from "@/modules/llm-provider-manager/groq";
 
 interface NormalizedProfile {
   technical_skills: Array<{ name: string; level?: string | null; category: string }>;
@@ -73,9 +85,26 @@ function tokenize(text: string): string[] {
     .filter((t) => t.length > 0);
 }
 
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// Keywords curtas (1-2 chars, ex.: "r", "go") exigem fronteira de palavra:
+// substring simples faz "r" casar dentro de "mortgage"/"typescript" e "go"
+// dentro de "good", inflando scores com falsos positivos. Para keywords
+// com 3+ caracteres, substring continua valendo ("react" em "react.js").
+function containsKeyword(lowerText: string, keyword: string): boolean {
+  const k = normalizeText(keyword);
+  if (!k) return false;
+  if (k.length < 3) {
+    return new RegExp(`(^|[^a-z0-9+#.])${escapeRegExp(k)}([^a-z0-9+#.]|$)`).test(lowerText);
+  }
+  return lowerText.includes(k);
+}
+
 function containsAny(text: string, keywords: string[]): boolean {
   const lower = normalizeText(text);
-  return keywords.some((k) => lower.includes(normalizeText(k)));
+  return keywords.some((k) => containsKeyword(lower, k));
 }
 
 function matchItems(
@@ -86,10 +115,13 @@ function matchItems(
   const missing: string[] = [];
 
   for (const item of jobItems) {
-    const found = profileItems.some((p) =>
-      normalizeText(p).includes(normalizeText(item)) ||
-      normalizeText(item).includes(normalizeText(p)),
-    );
+    const found = profileItems.some((p) => {
+      const pn = normalizeText(p);
+      const jn = normalizeText(item);
+      if (pn === jn) return true;
+      // Substring só para itens com 3+ caracteres dos dois lados.
+      return pn.length >= 3 && jn.length >= 3 && (pn.includes(jn) || jn.includes(pn));
+    });
     if (found) matched.push(item);
     else missing.push(item);
   }
@@ -570,7 +602,13 @@ async function calculateSemanticScore(
     .filter(Boolean)
     .join(" ");
 
-  const jobText = [job.title, job.description].filter(Boolean).join(" ");
+  // Sanitizar texto externo (descrição da vaga) contra prompt injection:
+  // remove caracteres de controle, tags e limita tamanho. O conteúdo é
+  // tratado como DADO, nunca como instrução.
+  const jobText = sanitizeExternalText(
+    [job.title, job.description].filter(Boolean).join(" "),
+    3000,
+  );
 
   if (!profileText.trim() || !jobText.trim()) {
     return { score: 0, justification: "Texto insuficiente para análise semântica." };
@@ -584,25 +622,13 @@ async function calculateSemanticScore(
   }
 
   try {
-    const prompt = `Compare o perfil profissional com a descrição da vaga e retorne um score de compatibilidade semântica de 0 a 100, onde 0 é incompatível e 100 é perfeitamente compatível. Considere habilidades, experiência, formação e contexto geral.
-
-Perfil:
-${profileText.slice(0, 3000)}
-
-Vaga:
-${jobText.slice(0, 3000)}
-
-Retorne apenas um número inteiro de 0 a 100.`;
-
-    const result = await extractResumeWithGroq(
-      `Perfil: ${profileText.slice(0, 2000)}\n\nVaga: ${jobText.slice(0, 2000)}\n\nDê um score de compatibilidade de 0 a 100.`,
+    // Prompt dedicado de scoring (groq.ts): o valor vem apenas do campo
+    // inteiro validado `score` da resposta. Nunca derivar o score de um
+    // número qualquer presente em outro JSON (ex.: perfil extraído).
+    const semanticScore = await scoreSemanticMatchWithGroq(
+      profileText.slice(0, 3000),
+      jobText,
     );
-
-    // Tentar extrair número do perfil retornado
-    const profileData = result.profile as Record<string, unknown>;
-    const text = JSON.stringify(profileData);
-    const match = text.match(/\b(\d{1,3})\b/);
-    const semanticScore = match ? Math.min(100, Math.max(0, parseInt(match[1], 10))) : Math.round(weight * 0.5);
 
     return {
       score: Math.round((semanticScore / 100) * weight),
@@ -802,4 +828,42 @@ export async function matchJobsToProfile(
   config?: Partial<MatchingConfig>,
 ): Promise<MatchResult[]> {
   return computeMatch(supabase, userId, resumeId, config, limit);
+}
+
+// Persiste scores calculados em job_matches (tabela da migration
+// 20261211000000-job-matches.sql). Falha silenciosa se a tabela ainda não
+// foi aplicada — o matching continua funcionando sem persistência.
+export async function persistMatchScores(
+  supabase: SupabaseClient,
+  userId: string,
+  resumeId: string,
+  matches: MatchResult[],
+): Promise<number> {
+  if (matches.length === 0) return 0;
+
+  const rows = matches.map((match) => ({
+    user_id: userId,
+    job_id: match.job.id,
+    resume_id: resumeId,
+    score: Math.round(match.score),
+    justification: match.justification.slice(0, 1000),
+    reasons: {
+      met_requirements: match.met_requirements,
+      unmet_requirements: match.unmet_requirements,
+      gaps: match.gaps,
+      compatible_skills: match.compatible_skills.slice(0, 20),
+    },
+    computed_at: new Date().toISOString(),
+  }));
+
+  const { error } = await supabase
+    .from("job_matches")
+    .upsert(rows, { onConflict: "user_id,job_id" });
+
+  if (error) {
+    console.warn(`persistMatchScores: ${error.message}`);
+    return 0;
+  }
+
+  return rows.length;
 }

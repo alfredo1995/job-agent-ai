@@ -14,7 +14,12 @@ Este documento descreve a configuração manual necessária para validar a Etapa
 | `INNGEST_EVENT_KEY` | Sim | `.env.local`, `.dev.vars`, **Cloudflare Secrets** | Event Key do app Inngest - **SECRETA** |
 | `INNGEST_SIGNING_KEY` | Sim | `.env.local`, `.dev.vars`, **Cloudflare Secrets** | Signing Key do app Inngest - **SECRETA** |
 | `GROQ_API_KEY` | Sim | `.env.local`, `.dev.vars`, **Cloudflare Secrets** | API Key da Groq - **SECRETA** |
-| `GROQ_MODEL` | Não | `.env.local`, `.dev.vars`, Cloudflare Vars | Modelo Groq (padrão: `llama-3.3-70b-versatile`) |
+| `GROQ_MODEL` | Não | `.env.local`, `.dev.vars`, Cloudflare Vars | Modelo Groq (padrão: `openai/gpt-oss-120b`) |
+| `JINA_API_KEY` | Não | `.env.local`, `.dev.vars`, **Cloudflare Secrets** | Jina Reader — fallback de discovery quando fontes bloqueiam IPs de datacenter (ex.: HTTP 429). Sem a key, discovery usa apenas fetch direto. - **SECRETA** |
+| `BRAVE_SEARCH_API_KEY` | Não | `.env.local`, `.dev.vars`, Cloudflare Secrets | Brave Search — provider premium opcional; sem a key usa feeds gratuitos (WWR, Remotive, Himalayas, RemoteOK) |
+| `RESEND_API_KEY` | Não | `.env.local`, `.dev.vars`, **Cloudflare Secrets** | Resend — envio real de e-mails (free: 100/dia). Sem a key, provider fica em NoOp. - **SECRETA** |
+| `RESEND_FROM_EMAIL` | Não | `.env.local`, `.dev.vars`, Cloudflare Vars | Remetente verificado no Resend (ex.: `candidatura@seudominio.com`) |
+| `RESEND_FROM_NAME` | Não | `.env.local`, `.dev.vars`, Cloudflare Vars | Nome do remetente (padrão: `Job Agent AI`) |
 
 **Regra de ouro:** Nunca use prefixo `NEXT_PUBLIC_` para secrets. Secrets vão apenas no backend (`.env.local`, `.dev.vars`, Cloudflare Secrets). Variáveis públicas (`NEXT_PUBLIC_*`) podem ir no frontend.
 
@@ -97,13 +102,13 @@ npm run dev
 
 ### 2.2 Configurar Variável
 - `GROQ_API_KEY` → a key criada acima
-- `GROQ_MODEL` (opcional) → `llama-3.3-70b-versatile` (padrão no código)
+- `GROQ_MODEL` (opcional) → `openai/gpt-oss-120b` (padrão no código)
 
 ### 2.3 Verificar Limites
 No painel da Groq, confira:
 - Modelos disponíveis
 - Cota gratuita atual (requests/minuto, tokens/minuto)
-- O modelo `llama-3.3-70b-versatile` está disponível no plano gratuito
+- O modelo `openai/gpt-oss-120b` está disponível no plano gratuito
 
 ### 2.4 Testar Localmente
 ```bash
@@ -192,7 +197,7 @@ No painel Cloudflare > Workers & Pages > `job-agent-ai` > Settings > Variables:
 |------|-------|
 | `NEXT_PUBLIC_SUPABASE_URL` | URL do Supabase |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Publishable Key |
-| `GROQ_MODEL` | `llama-3.3-70b-versatile` (opcional) |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` (opcional) |
 
 **Secrets:**
 | Nome | Valor |
@@ -201,8 +206,12 @@ No painel Cloudflare > Workers & Pages > `job-agent-ai` > Settings > Variables:
 | `GROQ_API_KEY` | Groq API Key |
 | `INNGEST_EVENT_KEY` | Inngest Event Key |
 | `INNGEST_SIGNING_KEY` | Inngest Signing Key |
+| `JINA_API_KEY` | Jina Reader API Key (opcional, fallback de discovery) |
+| `RESEND_API_KEY` | Resend API Key (opcional, envio real de e-mails) |
 
 > Use `npx wrangler secret put NOME_DA_SECRET` para cada secret, ou configure via painel.
+>
+> **Estado atual (2026-12-10):** todas as variáveis já estão configuradas como secrets no Worker `job-agent-ai` e o app Inngest `job-agent-ai` está sincronizado com `https://job-agent-ai.alfredogomes1995.workers.dev/api/inngest`. Para re-sincronizar após mudança nas functions: `POST https://api.inngest.com/v2/apps/job-agent-ai/syncs` com `Authorization: Bearer $INNGEST_SIGNING_KEY` e body `{"url":"https://job-agent-ai.alfredogomes1995.workers.dev/api/inngest"}`.
 
 ### 4.4 Desenvolvimento Local com Cloudflare
 ```bash

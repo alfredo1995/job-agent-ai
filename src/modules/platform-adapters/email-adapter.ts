@@ -15,16 +15,22 @@ export class EmailAdapter implements PlatformAdapter {
   id: PlatformAdapterId = "email";
   name = "E-mail";
 
-  async checkSupport(_job: Job): Promise<PlatformSupport> {
+  async checkSupport(job: Job): Promise<PlatformSupport> {
     const provider = emailProviderRegistry.getDefault();
     if (!provider || !provider.isConfigured()) {
       return { supported: false, reason: "Nenhum provedor de e-mail configurado." };
+    }
+    // Sem destinatário identificável o adapter não é suportado para esta
+    // vaga — quem seleciona deve cair para web_form/manual em vez de
+    // registrar uma candidatura "failed" terminal.
+    if (!this.extractRecruiterEmail(job.description)) {
+      return { supported: false, reason: "Nenhum e-mail de recrutador encontrado na descrição da vaga." };
     }
     return { supported: true };
   }
 
   async validateRequirements(
-    _job: Job,
+    job: Job,
     _profile: ResumeProfile,
     _match: MatchResult,
   ): Promise<ValidationResult> {
@@ -33,6 +39,13 @@ export class EmailAdapter implements PlatformAdapter {
       return {
         valid: false,
         missing_requirements: ["Provedor de e-mail não configurado."],
+        warnings: [],
+      };
+    }
+    if (!this.extractRecruiterEmail(job.description)) {
+      return {
+        valid: false,
+        missing_requirements: ["E-mail de recrutador não encontrado na descrição da vaga."],
         warnings: [],
       };
     }
@@ -56,7 +69,7 @@ export class EmailAdapter implements PlatformAdapter {
     job: Job,
     profile: ResumeProfile,
     match: MatchResult,
-    documents: PreparedDocuments,
+    _documents: PreparedDocuments,
   ): Promise<SubmissionResult> {
     const provider = emailProviderRegistry.getDefault();
     if (!provider) {
@@ -100,9 +113,12 @@ export class EmailAdapter implements PlatformAdapter {
       to: recruiterEmail,
       subject,
       body,
-      attachments: documents.adapted_resume_id
-        ? [{ name: "curriculo_adaptado.pdf", content: "", mime_type: "application/pdf" }]
-        : [],
+      // Anexos exigem o binário do currículo, que não está disponível no
+      // perfil estruturado — nunca enviar anexo vazio/fake.
+      attachments: [],
+      // Estável para a mesma (vaga, destinatário, candidato, assunto):
+      // retries do ciclo reutilizam a chave e não duplicam o envio.
+      idempotencyKey: stableIdempotencyKey(`${job.id}|${recruiterEmail}|${name}|${subject}`),
     });
 
     if (!sendResult.success) {
@@ -178,3 +194,11 @@ ${name}
 }
 
 export const emailAdapter = new EmailAdapter();
+
+function stableIdempotencyKey(base: string): string {
+  let hash = 5381;
+  for (let i = 0; i < base.length; i += 1) {
+    hash = ((hash << 5) + hash + base.charCodeAt(i)) | 0;
+  }
+  return `jobagent-email-${(hash >>> 0).toString(16)}-${base.length}`;
+}

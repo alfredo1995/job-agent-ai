@@ -723,3 +723,63 @@ describe("Matching Engine", () => {
     });
   });
 });
+
+describe("Etapa 13 — keywords curtas não casam por substring", () => {
+  const noRequirements = {
+    required_skills: [] as string[],
+    desirable_skills: [] as string[],
+    required_certifications: [] as string[],
+    required_languages: [] as string[],
+    required_roles: [] as string[],
+  };
+
+  it("'r' não é extraída de 'mortgage'/'typescript' na descrição", () => {
+    const requirements = extractJobRequirements({
+      title: "Mortgage Loan Originator",
+      description: "We are hiring for mortgage lending with TypeScript tooling.",
+      structured_data: {},
+    });
+    expect(requirements.required_skills).not.toContain("r");
+  });
+
+  it("'R' isolado é extraído quando aparece como palavra", () => {
+    const requirements = extractJobRequirements({
+      title: "Data Scientist",
+      description: "Experience with R and Python required.",
+      structured_data: {},
+    });
+    expect(requirements.required_skills).toContain("r");
+  });
+
+  it("perfil com TypeScript não satisfaz requisito 'r'", () => {
+    const normalized = buildNormalizedProfile(baseProfile);
+    const result = calculateTechnicalSkills(
+      normalized,
+      { ...noRequirements, required_skills: ["r"] },
+      30,
+    );
+    expect(result.status).toBe("not_met");
+    expect(result.matched_items).toEqual([]);
+    expect(result.missing_items).toEqual(["r"]);
+  });
+
+  it("'go' não casa dentro de 'good' nem de 'goodbye'", () => {
+    const normalized = buildNormalizedProfile(baseProfile);
+    const result = calculateTechnicalSkills(
+      normalized,
+      { ...noRequirements, required_skills: ["go"] },
+      30,
+    );
+    expect(result.matched_items).toEqual([]);
+  });
+
+  it("substring continua valendo para skills com 3+ caracteres", () => {
+    const normalized = buildNormalizedProfile(baseProfile);
+    const result = calculateTechnicalSkills(
+      normalized,
+      { ...noRequirements, required_skills: ["react"] },
+      30,
+    );
+    expect(result.matched_items).toContain("react");
+  });
+});

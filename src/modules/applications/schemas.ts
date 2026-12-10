@@ -57,12 +57,15 @@ export const applicationSchema = z.object({
   work_mode: applicationWorkModeSchema.nullable(),
   source_url: z.string().url().nullable(),
   match_score: z.number().min(0).max(100).nullable(),
-  application_date: z.string().datetime(),
+  // z.string() (não .datetime()): o PostgREST pode retornar timestamps
+  // como "2026-12-10 08:51:57+00", que .datetime() rejeita — mesmo motivo
+  // da correção em job-discovery/agent schemas (Etapa 9/10).
+  application_date: z.string(),
   application_method: applicationMethodSchema.nullable(),
   status: applicationStatusSchema,
   notes: z.string().nullable(),
-  created_at: z.string().datetime(),
-  updated_at: z.string().datetime(),
+  created_at: z.string(),
+  updated_at: z.string(),
 });
 
 export type Application = z.infer<typeof applicationSchema>;

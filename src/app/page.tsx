@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { AppNav } from "@/components/app-nav";
+import { safeHttpUrl } from "@/lib/safe-url";
 
 type ApplicationRow = {
   id: string;
@@ -43,12 +44,12 @@ const STATUS_LABELS: Record<string, string> = {
   prepared: "Preparada",
   submitting: "Enviando",
   interested: "Interessado",
-  preparing: "Preparando",
-  submitted: "Enviada",
+  preparing: "Preparando candidatura",
+  submitted: "Candidatura enviada",
   confirmation_pending: "Confirmação pendente",
   reviewing: "Em análise",
   interview_scheduled: "Entrevista agendada",
-  interviewing: "Entrevista",
+  interviewing: "Em entrevista",
   approved: "Aprovado",
   rejected: "Reprovado",
   cancelled: "Cancelada",
@@ -264,9 +265,18 @@ export default function HomePage() {
   const totalPages = Math.ceil(sorted.length / limit);
 
   const totalSent = statusCounts["submitted"] ?? 0;
-  const totalPending = (statusCounts["interested"] ?? 0) + (statusCounts["preparing"] ?? 0);
+  // Pendentes incluem os estados autônomos aguardando confirmação/ação —
+  // nunca contados como enviadas.
+  const totalPending =
+    (statusCounts["interested"] ?? 0) +
+    (statusCounts["preparing"] ?? 0) +
+    (statusCounts["confirmation_pending"] ?? 0) +
+    (statusCounts["manual_action_required"] ?? 0);
   const totalFailures =
-    (statusCounts["rejected"] ?? 0) + (statusCounts["no_response"] ?? 0) + (statusCounts["cancelled"] ?? 0);
+    (statusCounts["rejected"] ?? 0) +
+    (statusCounts["no_response"] ?? 0) +
+    (statusCounts["cancelled"] ?? 0) +
+    (statusCounts["failed"] ?? 0);
 
   if (authenticated === null) {
     return <main className="min-h-screen bg-slate-950 text-slate-100" />;
@@ -483,7 +493,7 @@ export default function HomePage() {
                       )}
                       {app.source_url && (
                         <a
-                          href={app.source_url}
+                          href={safeHttpUrl(app.source_url)}
                           target="_blank"
                           rel="noreferrer"
                           className="text-xs text-sky-400 hover:underline mt-1 block"

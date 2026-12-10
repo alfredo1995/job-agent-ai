@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { AppNav } from "@/components/app-nav";
+import { safeHttpUrl } from "@/lib/safe-url";
 
 type Resume = {
   id: string;
@@ -372,7 +373,7 @@ export default function OpportunitiesPage() {
 
                     {match.job.source_url && (
                       <a
-                        href={match.job.source_url}
+                        href={safeHttpUrl(match.job.source_url)}
                         target="_blank"
                         rel="noreferrer"
                         className="mt-3 inline-block rounded-lg border border-sky-500 bg-sky-500/10 px-3 py-2 text-sm font-semibold text-sky-400 hover:bg-sky-500/20 transition"

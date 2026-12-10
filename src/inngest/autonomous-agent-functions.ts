@@ -2,8 +2,6 @@ import { inngest } from "@/inngest/client";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   createApplicationRecord,
-  countApplicationsToday,
-  countEmailsToday,
   getLatestResumeProfile,
   recordAgentExecution,
   type AgentConfig,
@@ -16,11 +14,10 @@ import {
 import {
   canTransition,
   isConfirmedSubmission,
-  isAutonomousState,
 } from "@/modules/agent/application-state";
 import {
   recordEvidence,
-  countSubmissionsByUserToday,
+  countApplicationAttemptsToday,
   countEmailsByUserToday,
 } from "@/modules/agent/evidence-tracker";
 import type { ApplicationStatus } from "@/modules/applications/schemas";
@@ -28,6 +25,7 @@ import type { ResumeProfile } from "@/modules/resume-intelligence/schemas";
 import { adaptResumeForJob } from "@/modules/agent/resume-adaptation";
 import {
   computeMatch,
+  persistMatchScores,
   type MatchResult,
 } from "@/modules/matching/service";
 import { discoverJobs } from "@/modules/job-discovery/service";
@@ -40,14 +38,17 @@ const LOCK_SECONDS = Math.floor(LOCK_TTL_MS / 1000);
 export const autonomousAgentLoop = inngest.createFunction(
   {
     id: "autonomous-agent-loop",
-    triggers: [{ cron: "0 * * * *" }],
+    triggers: [{ cron: "0 * * * *" }, { event: "agent/cycle.requested" }],
     retries: 2,
   },
   async ({ step }) => {
-    return step.run("autonomous-agent-cycle", async () => {
-      const supabase = createAdminClient();
+    const supabase = createAdminClient();
 
-      // Buscar todos os usuários com agente ativo
+    // Step 1: buscar todos os usuários com agente ativo.
+    // NÃO aninhar step.run dentro de step.run — o runtime do Inngest não
+    // resolve steps aninhados e a execução trava (observado em produção
+    // no Cloudflare Workers: "hung and would never generate a response").
+    const activeConfigs = await step.run("fetch-active-agent-configs", async () => {
       const { data: configs, error: configError } = await supabase
         .from("agent_configs")
         .select("*")
@@ -57,37 +58,64 @@ export const autonomousAgentLoop = inngest.createFunction(
         throw new Error(`Falha ao buscar configs do agente: ${configError.message}`);
       }
 
-      const activeConfigs = (configs ?? []) as AgentConfig[];
-      let totalUsers = 0;
-      let totalApplications = 0;
-      let totalEmails = 0;
-      let totalDiscoveries = 0;
-      let totalMatches = 0;
-      let totalLockedOut = 0;
-
-      for (const config of activeConfigs) {
-        totalUsers += 1;
-
-        const execution = await step.run(`agent-cycle-${config.user_id}`, async () => {
-          return runAgentCycleWithLock(supabase, config);
-        });
-
-        totalApplications += execution.applications_sent;
-        totalEmails += execution.emails_sent;
-        totalDiscoveries += execution.jobs_discovered;
-        totalMatches += execution.jobs_matched;
-        if (execution.locked_out) totalLockedOut += 1;
-      }
-
-      return {
-        users_processed: totalUsers,
-        jobs_discovered: totalDiscoveries,
-        jobs_matched: totalMatches,
-        applications_sent: totalApplications,
-        emails_sent: totalEmails,
-        users_locked_out: totalLockedOut,
-      };
+      return (configs ?? []) as AgentConfig[];
     });
+
+    let totalUsers = 0;
+    let totalApplications = 0;
+    let totalEmails = 0;
+    let totalDiscoveries = 0;
+    let totalMatches = 0;
+    let totalLockedOut = 0;
+
+    // Step 2+: um step por usuário, no nível raiz da função.
+    for (const config of activeConfigs) {
+      totalUsers += 1;
+
+      const execution = await step.run(`agent-cycle-${config.user_id}`, async () => {
+          // Respeitar discovery_frequency_minutes individual de cada usuário:
+          // pular o ciclo se a última execução foi mais recente que a frequência.
+          const frequencyMs = Math.max(15, config.discovery_frequency_minutes) * 60 * 1000;
+          const cutoff = new Date(Date.now() - frequencyMs).toISOString();
+          const { data: lastRun } = await supabase
+            .from("agent_executions")
+            .select("started_at")
+            .eq("user_id", config.user_id)
+            .in("status", ["processing", "completed"])
+            .gte("started_at", cutoff)
+            .order("started_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+          if (lastRun) {
+            return {
+              jobs_discovered: 0,
+              jobs_matched: 0,
+              applications_sent: 0,
+              emails_sent: 0,
+              locked_out: false,
+              skipped_frequency: true,
+            };
+          }
+
+      return runAgentCycleWithLock(supabase, config);
+      });
+
+      totalApplications += execution.applications_sent;
+      totalEmails += execution.emails_sent;
+      totalDiscoveries += execution.jobs_discovered;
+      totalMatches += execution.jobs_matched;
+      if (execution.locked_out) totalLockedOut += 1;
+    }
+
+    return {
+      users_processed: totalUsers,
+      jobs_discovered: totalDiscoveries,
+      jobs_matched: totalMatches,
+      applications_sent: totalApplications,
+      emails_sent: totalEmails,
+      users_locked_out: totalLockedOut,
+    };
   },
 );
 
@@ -193,11 +221,16 @@ async function runAgentCycle(
       return { jobs_discovered: 0, jobs_matched: 0, applications_sent: 0, emails_sent: 0 };
     }
 
-    // 2. Verificar limites diários (usando evidence tracker para contagem real de submissões confirmadas)
-    const { count: appsToday } = await countSubmissionsByUserToday(supabase, userId);
+    // 2. Verificar limites diários. O limite de candidaturas conta
+    // TENTATIVAS (registros automáticos criados hoje, qualquer status
+    // final): contar só submissões confirmadas permitia criar até
+    // 3 registros/ciclo × 24 ciclos/dia mesmo com limite de 1/dia
+    // quando o resultado era manual_action_required (observado em
+    // produção na Etapa 13: limite 1/dia gerou 2 registros).
+    const { count: attemptsToday } = await countApplicationAttemptsToday(supabase, userId);
     const { count: emailsToday } = await countEmailsByUserToday(supabase, userId);
 
-    if (config.auto_apply_enabled && appsToday >= config.max_applications_per_day) {
+    if (config.auto_apply_enabled && attemptsToday >= config.max_applications_per_day) {
       errors.push(`Limite diário de candidaturas atingido (${config.max_applications_per_day}).`);
     }
 
@@ -233,6 +266,10 @@ async function runAgentCycle(
       semantic_analysis_enabled: false,
     });
 
+    // Persistir scores para ordenação/filtros futuros (não-fatal se a
+    // migration job_matches ainda não foi aplicada).
+    await persistMatchScores(supabase, userId, resumeId, allMatches);
+
     const matches: MatchResult[] = [];
     for (const match of allMatches) {
       if (match.score >= config.min_match_score) {
@@ -245,11 +282,28 @@ async function runAgentCycle(
     matches.sort((a, b) => b.score - a.score);
 
     // 5. Candidaturas automáticas (usando platform adapters)
-    if (config.auto_apply_enabled && appsToday < config.max_applications_per_day) {
-      let remainingSlots = config.max_applications_per_day - appsToday;
+    if (config.auto_apply_enabled && attemptsToday < config.max_applications_per_day) {
+      let remainingSlots = config.max_applications_per_day - attemptsToday;
+      // Orçamento de subrequests do Workers Free (~50/invocação): cada
+      // candidatura custa ~8-10 chamadas ao Supabase. Limitar tentativas por
+      // ciclo; o limite diário continua valendo e o restante fica para o
+      // próximo ciclo horário.
+      const MAX_SUBMISSIONS_PER_CYCLE = 3;
+      let submissionsThisCycle = 0;
+
+      // Cloudflare Workers limita subrequests por invocação: carregar os
+      // job_ids já candidatados em UMA query em vez de uma por match.
+      const { data: existingApps } = await supabase
+        .from("application_records")
+        .select("job_id")
+        .eq("user_id", userId)
+        .not("job_id", "is", null);
+      const appliedJobIds = new Set(
+        (existingApps ?? []).map((row) => row.job_id as string).filter(Boolean),
+      );
 
       for (const match of matches) {
-        if (remainingSlots <= 0) break;
+        if (remainingSlots <= 0 || submissionsThisCycle >= MAX_SUBMISSIONS_PER_CYCLE) break;
 
         const job = match.job;
 
@@ -257,17 +311,34 @@ async function runAgentCycle(
         if (job.status !== "active") continue;
 
         // Verificar se já existe candidatura para este job_id
-        const { data: existingApp } = await supabase
-          .from("application_records")
-          .select("id, status")
-          .eq("user_id", userId)
-          .eq("job_id", job.id)
-          .maybeSingle();
+        if (appliedJobIds.has(job.id)) continue;
 
-        if (existingApp) continue;
+        // E-mail só quando auto_email_enabled e dentro do limite diário
+        // (emailsToday é o snapshot do início do ciclo; emailsSent acumula
+        // as tentativas de e-mail deste ciclo).
+        const allowEmail =
+          config.auto_email_enabled && emailsToday + emailsSent < config.max_emails_per_day;
 
+        let createdApplicationId: string | null = null;
+        const markApplicationFailed = async (applicationId: string, reason: string) => {
+          try {
+            await supabase
+              .from("application_records")
+              .update({
+                status: "failed",
+                failure_reason: reason.slice(0, 500),
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", applicationId)
+              .eq("user_id", userId);
+          } catch {
+            // best-effort: nunca derrubar o ciclo por causa da limpeza
+          }
+        };
+
+        try {
         // Selecionar o melhor adapter de plataforma disponível
-        const adapter = await platformAdapterRegistry.selectBestAdapter(job, profile as unknown as ResumeProfile, match);
+        const adapter = await platformAdapterRegistry.selectBestAdapter(job, profile as unknown as ResumeProfile, match, { allowEmail });
         if (!adapter) {
           errors.push(`Nenhum adapter de plataforma disponível para ${job.title}.`);
           continue;
@@ -279,6 +350,10 @@ async function runAgentCycle(
           errors.push(`Requisitos não atendidos para ${job.title}: ${validation.missing_requirements.join(", ")}.`);
           continue;
         }
+
+        // Conta a tentativa aqui: tudo após este ponto consome subrequests
+        // (criação de registro, evidência, updates), mesmo em caso de falha.
+        submissionsThisCycle += 1;
 
         // 5a. Adaptação de currículo (sem inventar informações)
         const adapted = adaptResumeForJob(profile as unknown as ResumeProfile, job);
@@ -293,12 +368,15 @@ async function runAgentCycle(
             jobId: job.id,
             title: job.title,
             company: job.company ?? "Empresa não informada",
-            city: locationParts[0] ?? null,
-            state: locationParts.length > 1 ? locationParts[1] : null,
-            country: locationParts.length > 2 ? locationParts.slice(2).join(",") : null,
+            city: locationParts[0] || null,
+            state: locationParts.length > 1 ? locationParts[1] || null : null,
+            country: locationParts.length > 2 ? locationParts.slice(2).join(",") || null : null,
             workMode: job.work_mode,
             sourceUrl: job.source_url,
-            matchScore: job.match_score,
+            // Score da compatibilidade calculada (job.match_score é o
+            // campo virtual da vaga e vem nulo da descoberta — usar ele
+            // fazia o dashboard exibir "—" para candidaturas automáticas).
+            matchScore: match.score,
             applicationDate: new Date().toISOString(),
             applicationMethod: adapter.id,
             status: "prepared",
@@ -325,6 +403,7 @@ async function runAgentCycle(
           errors.push(`Falha ao preparar candidatura para ${job.title}: ${appError ?? "erro desconhecido"}`);
           continue;
         }
+        createdApplicationId = application.id as string;
 
         // 5b. Marcar como "submitting" antes de tentar a submissão
         const { error: submittingError } = await supabase
@@ -339,6 +418,7 @@ async function runAgentCycle(
 
         if (submittingError) {
           errors.push(`Falha ao marcar candidatura como submetendo para ${job.title}: ${submittingError.message}`);
+          await markApplicationFailed(createdApplicationId, `Falha ao iniciar submissão: ${submittingError.message}`);
           continue;
         }
 
@@ -391,6 +471,7 @@ async function runAgentCycle(
         // Verificar se a transição de estado é válida (submitting → finalStatus)
         if (!canTransition("submitting", finalStatus as ApplicationStatus)) {
           errors.push(`Transição de estado inválida: submitting → ${finalStatus} para ${job.title}.`);
+          await markApplicationFailed(createdApplicationId, `Transição de estado inválida: submitting → ${finalStatus}`);
           continue;
         }
 
@@ -406,7 +487,9 @@ async function runAgentCycle(
             submitted_at: submissionResult.submitted_at,
             submission_method: submissionResult.submission_method,
             failure_reason: finalStatus === "failed" && evidenceError ? evidenceError : submissionResult.failure_reason,
-            notes: `Resultado da submissão: ${finalStatus}. Evidência: ${JSON.stringify(submissionResult.confirmation_evidence)}.`,
+            // Notas curtas: a evidência completa (destinatário, corpo de
+            // resposta) fica em application_evidence, não duplicada aqui.
+            notes: `Resultado da submissão: ${finalStatus} via ${submissionResult.platform}.`,
             updated_at: new Date().toISOString(),
           })
           .eq("id", application.id)
@@ -414,16 +497,32 @@ async function runAgentCycle(
 
         if (updateError) {
           errors.push(`Falha ao atualizar status da candidatura para ${job.title}: ${updateError.message}`);
+          await markApplicationFailed(createdApplicationId, `Falha ao atualizar status final: ${updateError.message}`);
           continue;
         }
 
         if (isConfirmedSubmission(finalStatus as ApplicationStatus)) {
           applicationsSent += 1;
-          remainingSlots -= 1;
         }
+        // Toda candidatura criada consome 1 slot do limite diário de
+        // tentativas, qualquer que seja o status final (submitted,
+        // manual_action_required, failed...). Sem isso, resultados não
+        // confirmados não reduziriam o limite e o loop criaria novos
+        // registros a cada ciclo horário até esgotar as vagas.
+        remainingSlots -= 1;
 
         if (submissionResult.platform === "email") {
           emailsSent += 1;
+        }
+        } catch (itemError) {
+          // Falha em uma candidatura não pode derrubar o ciclo inteiro.
+          // Se o registro já foi criado, marcá-lo como failed em vez de
+          // deixá-lo preso em prepared/submitting para sempre.
+          const itemMessage = itemError instanceof Error ? itemError.message : String(itemError);
+          errors.push(`Exceção ao processar ${job.title}: ${itemMessage}`);
+          if (createdApplicationId) {
+            await markApplicationFailed(createdApplicationId, `Exceção durante a submissão: ${itemMessage}`);
+          }
         }
       }
     }

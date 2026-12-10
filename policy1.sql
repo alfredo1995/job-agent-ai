@@ -1,0 +1,1 @@
+create policy "Users manage own job matches" on public.job_matches for all using (auth.uid() = user_id) with check (auth.uid() = user_id)

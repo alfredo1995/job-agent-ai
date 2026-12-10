@@ -5,6 +5,7 @@ import {
   getEvidenceByApplication,
   getEvidenceByUser,
   countSubmissionsByUserToday,
+  countApplicationAttemptsToday,
   countEmailsByUserToday,
 } from "./evidence-tracker";
 
@@ -132,5 +133,14 @@ describe("EvidenceTracker", () => {
 
     expect(result.count).toBe(2);
     expect(result.error).toBeNull();
+  });
+
+  it("should count automatic application attempts today (daily cycle limit)", async () => {
+    resolveValue = { data: [], error: null, count: 4 };
+
+    const result = await countApplicationAttemptsToday(mockSupabase, "user-123");
+    expect(result.count).toBe(4);
+    expect(result.error).toBeNull();
+    expect(mockSupabase.from).toHaveBeenCalledWith("application_records");
   });
 });

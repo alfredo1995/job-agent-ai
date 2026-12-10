@@ -123,6 +123,30 @@ export async function countSubmissionsByUserToday(
   return { count: count ?? 0, error: null };
 }
 
+export async function countApplicationAttemptsToday(
+  supabase: SupabaseClient,
+  userId: string,
+): Promise<{ count: number; error: string | null }> {
+  const start = new Date();
+  start.setUTCHours(0, 0, 0, 0);
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 1);
+
+  const { error, count } = await supabase
+    .from("application_records")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .eq("is_automatic", true)
+    .gte("created_at", start.toISOString())
+    .lt("created_at", end.toISOString());
+
+  if (error) {
+    return { count: 0, error: error.message };
+  }
+
+  return { count: count ?? 0, error: null };
+}
+
 export async function countEmailsByUserToday(
   supabase: SupabaseClient,
   userId: string,

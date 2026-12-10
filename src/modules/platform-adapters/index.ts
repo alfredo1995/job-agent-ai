@@ -57,10 +57,18 @@ export class PlatformAdapterRegistry {
     return Array.from(this.adapters.values());
   }
 
-  async selectBestAdapter(job: Job, profile: ResumeProfile, match: MatchResult): Promise<PlatformAdapter | null> {
-    // Tentar adapters em ordem de preferência: email, manual, web_form
-    const preferenceOrder: PlatformAdapterId[] = ["email", "manual", "web_form"];
+  async selectBestAdapter(
+    job: Job,
+    profile: ResumeProfile,
+    match: MatchResult,
+    options?: { allowEmail?: boolean },
+  ): Promise<PlatformAdapter | null> {
+    // Ordem: e-mail (quando permitido pelo usuário/limite diário),
+    // formulário web, manual. Manual é o último recurso — ele sempre se
+    // declara suportado, então nunca pode vir antes de web_form.
+    const preferenceOrder: PlatformAdapterId[] = ["email", "web_form", "manual"];
     for (const id of preferenceOrder) {
+      if (id === "email" && options?.allowEmail === false) continue;
       const adapter = this.adapters.get(id);
       if (!adapter) continue;
       const support = await adapter.checkSupport(job);

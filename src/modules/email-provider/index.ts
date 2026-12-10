@@ -14,6 +14,9 @@ export interface EmailMessage {
   subject: string;
   body: string;
   attachments: Array<{ name: string; content: string; mime_type: string }>;
+  // Chave de idempotência estável para o envio (proteção contra duplicação
+  // em retries do Inngest). Se omitida, o provedor deriva uma do conteúdo.
+  idempotencyKey?: string;
 }
 
 export interface EmailSendResult {
