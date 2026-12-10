@@ -9,6 +9,7 @@ import {
   getApplicationStatusCounts,
 } from "@/modules/applications/service";
 import type { CreateApplicationInput, UpdateApplicationInput } from "@/modules/applications/schemas";
+import { applicationMethodSchema } from "@/modules/applications/schemas";
 
 const baseApps: Record<string, unknown>[] = [
   {
@@ -388,5 +389,17 @@ describe("Applications service", () => {
     expect(appsUser1.length).toBe(2);
     expect(appsUser2.length).toBe(1);
     expect(appsUser2[0].id).toBe("app-3");
+  });
+});
+
+describe("applicationMethodSchema", () => {
+  it("rejeita 'automatic' (não é um método de candidatura válido)", () => {
+    expect(applicationMethodSchema.safeParse("automatic").success).toBe(false);
+  });
+
+  it("aceita métodos válidos: website, email, manual, web_form", () => {
+    for (const method of ["website", "email", "manual", "web_form", "other"]) {
+      expect(applicationMethodSchema.safeParse(method).success).toBe(true);
+    }
   });
 });

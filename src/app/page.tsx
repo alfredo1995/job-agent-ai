@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
 type ApplicationRow = {
@@ -35,9 +36,15 @@ type AgentConfig = {
 type StatusCount = Record<string, number>;
 
 const STATUS_LABELS: Record<string, string> = {
+  discovered: "Descoberta",
+  analyzed: "Analisada",
+  qualified: "Qualificada",
+  prepared: "Preparada",
+  submitting: "Enviando",
   interested: "Interessado",
   preparing: "Preparando",
   submitted: "Enviada",
+  confirmation_pending: "Confirmação pendente",
   reviewing: "Em análise",
   interview_scheduled: "Entrevista agendada",
   interviewing: "Entrevista",
@@ -45,6 +52,8 @@ const STATUS_LABELS: Record<string, string> = {
   rejected: "Reprovado",
   cancelled: "Cancelada",
   no_response: "Sem retorno",
+  manual_action_required: "Ação manual necessária",
+  failed: "Falha",
 };
 
 function formatLocation(city: string | null, state: string | null, country: string | null): string {
@@ -122,6 +131,8 @@ export default function HomePage() {
   const [openAgentControl, setOpenAgentControl] = useState(false);
   const [agentBusy, setAgentBusy] = useState(false);
 
+  const router = useRouter();
+
   const loadApplications = useCallback(async () => {
     setError("");
     try {
@@ -176,6 +187,7 @@ export default function HomePage() {
         loadAgentConfig();
       } else {
         setAuthenticated(false);
+        router.push("/login");
       }
     });
   }, [supabase, loadApplications, loadAgentConfig]);
@@ -256,15 +268,7 @@ export default function HomePage() {
   }
 
   if (!authenticated) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-950 px-6 text-slate-100">
-        <section className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6">
-          <p className="text-sm font-semibold uppercase tracking-[0.2em] text-sky-400">Job Agent AI</p>
-          <h1 className="mt-2 text-3xl font-bold">Histórico de Candidaturas</h1>
-          <p className="mt-4 text-sm text-slate-400">Faça login para acompanhar as candidaturas do agente.</p>
-        </section>
-      </main>
-    );
+    return <main className="min-h-screen bg-slate-950 text-slate-100" />;
   }
 
   const agentActive = agentConfig?.agent_active ?? false;
@@ -279,6 +283,18 @@ export default function HomePage() {
             <h1 className="text-2xl font-bold">Histórico de Candidaturas</h1>
           </div>
           <nav className="flex items-center gap-2">
+            <a
+              href="/resume-dashboard"
+              className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:text-slate-100"
+            >
+              Meu currículo
+            </a>
+            <a
+              href="/agent-config"
+              className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:text-slate-100"
+            >
+              Configurar agente
+            </a>
             <button
               onClick={() => setOpenAgentControl(true)}
               className={`rounded-lg px-3 py-2 text-xs font-semibold border ${
@@ -444,6 +460,7 @@ export default function HomePage() {
                   <th className="px-4 py-3 text-xs font-semibold text-slate-400 uppercase">Empresa</th>
                   <th className="px-4 py-3 text-xs font-semibold text-slate-400 uppercase">Local</th>
                   <th className="px-4 py-3 text-xs font-semibold text-slate-400 uppercase">Status</th>
+                  <th className="px-4 py-3 text-xs font-semibold text-slate-400 uppercase">Observação</th>
                   <th className="px-4 py-3 text-xs font-semibold text-slate-400 uppercase text-right">Ações</th>
                 </tr>
               </thead>
@@ -477,6 +494,9 @@ export default function HomePage() {
                       <span className={`inline-block px-2 py-0.5 rounded text-xs border ${statusColor(app.status)}`}>
                         {STATUS_LABELS[app.status] ?? app.status}
                       </span>
+                    </td>
+                    <td className="px-4 py-3 text-sm text-slate-400 truncate max-w-[200px]">
+                      {app.notes ?? "—"}
                     </td>
                     <td className="px-4 py-3 text-right">
                       <button

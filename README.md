@@ -1,6 +1,6 @@
 # Job Agent AI
 
-Plataforma SaaS em Node.js e TypeScript para descoberta autônoma de vagas, análise de currículos e recomendação de oportunidades. Esta etapa entrega a fundação do MVP.
+Plataforma SaaS em Node.js e TypeScript para descoberta autônoma de vagas, análise de currículos e recomendação de oportunidades. Inclui fluxo completo de candidaturas, agente autônomo e UI de configuração.
 
 ## Etapa 1
 
@@ -36,18 +36,32 @@ npm run build:vinext
 npm run deploy:vinext
 ```
 
+# Job Agent AI
+
+Plataforma SaaS em Node.js e TypeScript para descoberta autônoma de vagas, análise de currículos e recomendação de oportunidades. Inclui fluxo completo de candidaturas (Etapa 8), agente autônomo com locks distribuídos e evidências (Etapas C, D, E) e UI de configuração do agente.
+
 ## Endpoints locais
 
 - `/` - interface inicial
+- `/login` - tela de login e cadastro de usuários (Supabase Auth)
+- `/agent-config` - configuração do agente autônomo (cargos, áreas, localidades, score mínimo, limites, auto-apply, auto-email)
+- `/applications` - minhas candidaturas (tabela, filtros, status, observações)
+- `/opportunities` - dashboard de oportunidades com matching
 - `/api/health` - estado das integrações
 - `/api/inngest` - inscrição e execução das funções Inngest
+- `/api/applications` - listar e criar candidaturas
+- `/api/applications/[id]` - detalhar, editar e excluir candidatura
+- `/api/agent-config` - configuração do agente (GET/POST)
+- `/api/agent-config/[id]` - atualizar configuração do agente (PATCH)
+- `/api/agent-control` - ativar/pausar o agente (POST)
+- `/api/agent-executions` - listar execuções do agente (GET)
 
 ## Segurança
 
 - Não exponha `SUPABASE_SERVICE_ROLE_KEY`, chaves de LLM ou chaves de provedores no frontend.
 - Todas as tabelas pessoais usam RLS.
 - O bucket `resumes` é privado.
-- A automação de candidaturas não está implementada nesta versão.
+- A automação de candidaturas está implementada via agente autônomo (Etapas C, D, E) com locks distribuídos, state machine e evidências de submissão; exige as migrations SQL aplicadas e credenciais Inngest/Supabase configuradas.
 
 ## Custos e limites
 

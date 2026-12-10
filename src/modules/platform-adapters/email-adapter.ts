@@ -17,7 +17,7 @@ export class EmailAdapter implements PlatformAdapter {
 
   async checkSupport(_job: Job): Promise<PlatformSupport> {
     const provider = emailProviderRegistry.getDefault();
-    if (!provider) {
+    if (!provider || !provider.isConfigured()) {
       return { supported: false, reason: "Nenhum provedor de e-mail configurado." };
     }
     return { supported: true };

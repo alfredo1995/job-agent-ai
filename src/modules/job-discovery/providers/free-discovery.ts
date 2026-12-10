@@ -182,7 +182,7 @@ export class FreeDiscoveryProvider {
 
 export function createFreeDiscoveryProvider(sources?: string[]): FreeDiscoveryProvider {
   const defaultSources = sources ?? [
-    "https://www.remoteok.com/remote-jobs.rss",
+    "https://weworkremotely.com/remote-jobs.rss",
   ];
   return new FreeDiscoveryProvider(defaultSources);
 }

@@ -1,13 +1,12 @@
 import { createClient } from "@/lib/supabase/server";
 import {
-  toggleAgent,
   updateAgentConfig,
   type UpdateAgentConfigInput,
 } from "@/modules/agent/service";
 
 export async function PATCH(
   _request: Request,
-  { params }: { params: { id: string } },
+  { params: _params }: { params: { id: string } },
 ) {
   try {
     const supabase = await createClient();

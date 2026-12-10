@@ -301,7 +301,7 @@ STATUS: CONCLUÍDA (código implementado, migrações pendentes de aplicação n
 ### Qualidade ETAPA D
 - Typecheck `src/`: zero erros
 - ESLint `src/`: zero erros (apenas warnings pré-existentes)
-- Testes plataforma: 103 passando (16 arquivos) — inclui platform adapters, agent lock, application state, evidence tracker, resume adaptation (zero invention), email provider, agent cycle integration (concorrência + multitenant)
+- Testes plataforma: 105 passando (16 arquivos) — inclui platform adapters, agent lock, application state, evidence tracker, resume adaptation (zero invention), email provider, agent cycle integration (concorrência + multitenant) + 2 testes de regressão `applicationMethodSchema` (rejeita "automatic", aceita métodos válidos)
 - Testes de zero invention: 7 passando (resume-adaptation.test.ts)
 
 ### Migrações pendentes ETAPA D (requerem ação manual do proprietário)
@@ -382,9 +382,9 @@ Fluxo completo verificado: cadastro/login via Supabase Auth → upload de currí
 - APIs de candidaturas: filtram por `user_id` em todas as operações (GET, POST, PATCH, DELETE)
 
 ### 4. Testes — Aprovado
-- Vitest: 103 testes passando (16 arquivos), incluindo testes de ETAPA D (platform adapters, agent lock, application state machine, evidence tracker, resume adaptation zero-invention, email provider, agent cycle integration concorrência/multitenant)
+- Vitest: 105 testes passando (16 arquivos), incluindo testes de ETAPA D (platform adapters, agent lock, application state machine, evidence tracker, resume adaptation zero-invention, email provider, agent cycle integration concorrência/multitenant) + 2 testes de regressão `applicationMethodSchema`
 - Typecheck `src/`: zero erros
-- ESLint `src/`: zero erros (41 warnings pré-existentes, não bloqueadores)
+- ESLint `src/`: zero erros, zero warnings
 - Testes RLS: 11 testes passando (isolamento multiusuário validado)
 - Migrações: 3 testes de contrato de migration passando
 
@@ -417,6 +417,13 @@ Fluxo completo verificado: cadastro/login via Supabase Auth → upload de currí
 2. **Bloqueador**: INNGEST_EVENT_KEY/SIGNING_KEY não configurados — processamento assíncrono e workflows não funcionam em produção
 3. **Ressalva**: Groq modelo `openai/gpt-oss-120b` não aceita `response_format: json_object` — JSON extraído via string parsing (funcional, mas menos robusto)
 4. **Ressalva**: Brave Search API key não configurada — descoberta depende exclusivamente do fallback RSS/Atom
+
+### Sessão final — 2026-12-10 (correções e validação)
+- `src/app/layout.tsx`: corrigido import `LayoutProps` removido (Next.js 16 não exporta mais); assinatura tipada como `{ children: React.ReactNode }`
+- `src/app/agent-config/page.tsx`: corrigidos 2 erros de typecheck (`setFormSalaryMin(String(...))` e `maxLength` camelCase no input de moeda)
+- `src/app/page.tsx`: adicionados links de navegação "Meu currículo" (`/resume-dashboard`) e "Configurar agente" (`/agent-config`)
+- `src/modules/applications/service.test.ts`: adicionados 2 testes de regressão `applicationMethodSchema` (rejeita `"automatic"`, aceita `website`/`email`/`manual`/`web_form`/`other`)
+- Qualidade final: testes 105/105 passando (16 arquivos); typecheck `src/` zero erros; ESLint `src/` zero erros/warnings; `next build` compilado com sucesso
 
 ### Situação do Git
 - Branch: main, 4 commits à frente de origin/main (Etapas 5/6, 7, 8 e ETAPA E)

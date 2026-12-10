@@ -165,10 +165,10 @@ export default function OpportunitiesPage() {
         source_url: saveMatch.job.source_url || null,
         match_score: saveMatch.score,
         application_date: new Date().toISOString(),
-        application_method: "automatic",
+        application_method: "website",
         status: "interested",
         notes: "",
-        is_automatic: true,
+        is_automatic: false,
       };
       const response = await fetch("/api/applications", {
         method: "POST",
