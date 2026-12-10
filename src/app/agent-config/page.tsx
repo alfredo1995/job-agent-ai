@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { AppNav } from "@/components/app-nav";
 
 type AgentConfig = {
   id: string;
@@ -240,6 +241,7 @@ export default function AgentConfigPage() {
   return (
     <main className="min-h-screen bg-slate-950 px-6 py-10 text-slate-100">
       <div className="mx-auto max-w-4xl">
+        <AppNav />
         <header className="flex items-center justify-between mb-8">
           <div>
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-sky-400">Job Agent AI</p>

@@ -160,18 +160,19 @@ export async function deleteApplication(
   supabase: SupabaseClient,
   userId: string,
   id: string,
-): Promise<{ error: string | null }> {
-  const { error } = await supabase
+): Promise<{ error: string | null; deleted: boolean }> {
+  const { data, error } = await supabase
     .from("application_records")
     .delete()
     .eq("id", id)
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .select("id");
 
   if (error) {
-    return { error: error.message };
+    return { error: error.message, deleted: false };
   }
 
-  return { error: null };
+  return { error: null, deleted: (data ?? []).length > 0 };
 }
 
 export async function getApplicationStatusCounts(

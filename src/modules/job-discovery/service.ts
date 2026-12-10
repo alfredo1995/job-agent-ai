@@ -171,7 +171,7 @@ export async function getJobSources(supabase: SupabaseClient): Promise<JobSource
   const { data, error } = await supabase
     .from("job_sources")
     .select("*")
-    .order("created_at", { ascending: false });
+    .order("discovered_at", { ascending: false });
 
   if (error) throw new Error(`Falha ao buscar fontes: ${error.message}`);
 

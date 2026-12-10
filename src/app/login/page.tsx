@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
@@ -66,13 +66,27 @@ export default function LoginPage() {
       return;
     }
     setBusy(true);
-    const { error } = await supabase.auth.signUp({ email, password });
+    const { data, error } = await supabase.auth.signUp({ email, password });
     setBusy(false);
     if (error) {
-      setError(error.message);
+      const alreadyExists =
+        error.code === "user_already_exists" ||
+        /already|registrad|cadastrad/i.test(error.message);
+      setError(
+        alreadyExists
+          ? "Já existe uma conta com este e-mail. Faça login ou use a opção 'Esqueci a senha'."
+          : error.message,
+      );
       return;
     }
-    setMessage("Conta criada. Verifique o e-mail ou entre com a conta criada.");
+    if (data.session) {
+      setAuthenticated(true);
+      router.push("/");
+      return;
+    }
+    setMessage(
+      "Conta criada. Confirmação de e-mail pendente: verifique sua caixa de entrada e clique no link de confirmação para ativar o acesso.",
+    );
   }
 
   async function signOut() {

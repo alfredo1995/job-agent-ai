@@ -157,11 +157,18 @@ function makeTableMock(apps: Record<string, unknown>[]) {
         return {
           eq: vi.fn((c2: string, v2: string) => {
             const idx = apps.findIndex((a) => a.id === val && a.user_id === v2);
-            if (idx === -1) {
-              return { error: { message: "not found" } };
+            const result =
+              idx === -1
+                ? { data: [], error: null }
+                : { data: [{ id: apps[idx].id }], error: null };
+            if (idx !== -1) {
+              apps.splice(idx, 1);
             }
-            apps.splice(idx, 1);
-            return { error: null };
+            const thenable = {
+              select: vi.fn(() => Promise.resolve(result)),
+              then: (onFulfilled: (v: unknown) => void) => onFulfilled(result),
+            };
+            return thenable;
           }),
         };
       }),
@@ -334,14 +341,16 @@ describe("Applications service", () => {
 
   it("deleteApplication exclui candidatura existente", async () => {
     const supabase = makeSupabaseMock();
-    const { error } = await deleteApplication(supabase, baseUserId, "app-1");
+    const { error, deleted } = await deleteApplication(supabase, baseUserId, "app-1");
     expect(error).toBeNull();
+    expect(deleted).toBe(true);
   });
 
   it("deleteApplication não exclui candidatura de outro usuário", async () => {
     const supabase = makeSupabaseMock();
-    const { error } = await deleteApplication(supabase, baseUserId, "app-3");
-    expect(error).toBe("not found");
+    const { error, deleted } = await deleteApplication(supabase, baseUserId, "app-3");
+    expect(error).toBeNull();
+    expect(deleted).toBe(false);
     const { applications } = await getApplications(supabase, "user-456", {
       page: 1,
       limit: 20,

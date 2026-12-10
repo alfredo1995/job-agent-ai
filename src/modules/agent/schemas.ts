@@ -20,8 +20,8 @@ export const agentConfigSchema = z.object({
   auto_apply_enabled: z.boolean().default(false),
   auto_email_enabled: z.boolean().default(false),
   agent_active: z.boolean().default(false),
-  created_at: z.string().datetime(),
-  updated_at: z.string().datetime(),
+  created_at: z.string(),
+  updated_at: z.string(),
 });
 
 export type AgentConfig = z.infer<typeof agentConfigSchema>;
@@ -81,8 +81,8 @@ export const agentExecutionSchema = z.object({
   applications_sent: z.number().int().nonnegative(),
   emails_sent: z.number().int().nonnegative(),
   errors: z.array(z.string()).default([]),
-  started_at: z.string().datetime(),
-  completed_at: z.string().datetime().nullable(),
+  started_at: z.string(),
+  completed_at: z.string().nullable(),
   metadata: z.record(z.string(), z.unknown()).default({}),
 });
 
@@ -99,9 +99,9 @@ export const recruiterContactSchema = z.object({
   source_url: z.string().url().nullable(),
   linkedin_url: z.string().url().nullable(),
   contacted: z.boolean().default(false),
-  contacted_at: z.string().datetime().nullable(),
-  created_at: z.string().datetime(),
-  updated_at: z.string().datetime(),
+  contacted_at: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
 });
 
 export type RecruiterContact = z.infer<typeof recruiterContactSchema>;
@@ -129,8 +129,8 @@ export const emailLogSchema = z.object({
   status: z.enum(["sent", "failed", "pending"]),
   provider_response: z.record(z.string(), z.unknown()).default({}),
   error: z.string().nullable(),
-  sent_at: z.string().datetime(),
-  created_at: z.string().datetime(),
+  sent_at: z.string(),
+  created_at: z.string(),
 });
 
 export type EmailLog = z.infer<typeof emailLogSchema>;

@@ -4,10 +4,7 @@ import {
   type UpdateAgentConfigInput,
 } from "@/modules/agent/service";
 
-export async function PATCH(
-  _request: Request,
-  { params: _params }: { params: { id: string } },
-) {
+export async function PATCH(_request: Request) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();

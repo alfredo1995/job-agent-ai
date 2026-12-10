@@ -8,7 +8,7 @@ import {
 
 export async function GET(
   _request: Request,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ) {
   try {
     const supabase = await createClient();
@@ -21,7 +21,8 @@ export async function GET(
       });
     }
 
-    const { application, error } = await getApplicationById(supabase, user.id, params.id);
+    const { id } = await context.params;
+    const { application, error } = await getApplicationById(supabase, user.id, id);
 
     if (error) {
       return new Response(JSON.stringify({ error }), {
@@ -41,7 +42,7 @@ export async function GET(
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
-  } catch (error) {
+  } catch {
     return new Response(JSON.stringify({ error: "Falha ao buscar candidatura." }), {
       status: 500,
       headers: { "Content-Type": "application/json" },
@@ -51,7 +52,7 @@ export async function GET(
 
 export async function PATCH(
   request: Request,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ) {
   try {
     const supabase = await createClient();
@@ -64,9 +65,10 @@ export async function PATCH(
       });
     }
 
+    const { id } = await context.params;
     const body: UpdateApplicationInput = await request.json();
 
-    const { application, error } = await updateApplication(supabase, user.id, params.id, body);
+    const { application, error } = await updateApplication(supabase, user.id, id, body);
 
     if (error) {
       return new Response(JSON.stringify({ error }), {
@@ -86,7 +88,7 @@ export async function PATCH(
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
-  } catch (error) {
+  } catch {
     return new Response(JSON.stringify({ error: "Falha ao atualizar candidatura." }), {
       status: 500,
       headers: { "Content-Type": "application/json" },
@@ -96,7 +98,7 @@ export async function PATCH(
 
 export async function DELETE(
   _request: Request,
-  { params }: { params: { id: string } },
+  context: { params: Promise<{ id: string }> },
 ) {
   try {
     const supabase = await createClient();
@@ -109,7 +111,8 @@ export async function DELETE(
       });
     }
 
-    const { error } = await deleteApplication(supabase, user.id, params.id);
+    const { id } = await context.params;
+    const { error, deleted } = await deleteApplication(supabase, user.id, id);
 
     if (error) {
       return new Response(JSON.stringify({ error }), {
@@ -118,11 +121,18 @@ export async function DELETE(
       });
     }
 
+    if (!deleted) {
+      return new Response(JSON.stringify({ error: "Candidatura não encontrada." }), {
+        status: 404,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
     return new Response(JSON.stringify({ message: "Candidatura excluída." }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
-  } catch (error) {
+  } catch {
     return new Response(JSON.stringify({ error: "Falha ao excluir candidatura." }), {
       status: 500,
       headers: { "Content-Type": "application/json" },

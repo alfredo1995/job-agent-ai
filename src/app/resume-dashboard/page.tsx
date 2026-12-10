@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { AppNav } from "@/components/app-nav";
 
 type ResumeProfile = {
   name?: string | null;
@@ -112,12 +113,28 @@ export default function ResumeDashboard() {
       setAuthError("Configure NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.");
       return;
     }
-    const { error } = await supabase.auth.signUp({ email, password });
+    setBusy(true);
+    const { data, error } = await supabase.auth.signUp({ email, password });
+    setBusy(false);
     if (error) {
-      setAuthError(error.message);
+      const alreadyExists =
+        error.code === "user_already_exists" ||
+        /already|registrad|cadastrad/i.test(error.message);
+      setAuthError(
+        alreadyExists
+          ? "Já existe uma conta com este e-mail. Faça login."
+          : error.message,
+      );
       return;
     }
-    setAuthError("Verifique o e-mail ou entre com a conta criada.");
+    if (data.session) {
+      setAuthenticated(true);
+      await loadResumes();
+      return;
+    }
+    setAuthError(
+      "Conta criada. Confirmação de e-mail pendente: verifique sua caixa de entrada e clique no link de confirmação.",
+    );
   }
 
   async function signOut() {
@@ -248,6 +265,7 @@ export default function ResumeDashboard() {
   return (
     <main className="min-h-screen bg-slate-950 px-6 py-10 text-slate-100">
       <div className="mx-auto max-w-6xl">
+        <AppNav />
         <header className="flex items-center justify-between">
           <div>
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-sky-400">Etapa 2</p>

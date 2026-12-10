@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { AppNav } from "@/components/app-nav";
 
 type ApplicationRow = {
   id: string;
@@ -150,7 +151,8 @@ export default function HomePage() {
         return;
       }
       if (!response.ok) {
-        setError("Não foi possível carregar as candidaturas.");
+        const payload = await response.json().catch(() => null) as { error?: string } | null;
+        setError(payload?.error ?? "Não foi possível carregar as candidaturas.");
         return;
       }
       const payload = await response.json() as { applications: ApplicationRow[]; count: number };
@@ -177,7 +179,10 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!supabase) {
-      queueMicrotask(() => setAuthenticated(false));
+      queueMicrotask(() => {
+        setAuthenticated(false);
+        router.push("/login");
+      });
       return;
     }
     supabase.auth.getSession().then(({ data }) => {
@@ -190,7 +195,7 @@ export default function HomePage() {
         router.push("/login");
       }
     });
-  }, [supabase, loadApplications, loadAgentConfig]);
+  }, [supabase, router, loadApplications, loadAgentConfig]);
 
   async function signOut() {
     if (supabase) {
@@ -277,6 +282,7 @@ export default function HomePage() {
   return (
     <main className="min-h-screen bg-slate-950 px-6 py-8 text-slate-100">
       <div className="mx-auto max-w-4xl">
+        <AppNav />
         <header className="flex items-center justify-between mb-6">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-sky-400">Job Agent AI</p>

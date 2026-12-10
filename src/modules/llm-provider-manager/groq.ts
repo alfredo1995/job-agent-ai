@@ -16,7 +16,7 @@ export async function extractResumeWithGroq(text: string): Promise<{
     throw new Error("GROQ_API_KEY não configurada.");
   }
 
-  const model = process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile";
+  const model = process.env.GROQ_MODEL ?? "openai/gpt-oss-120b";
   const prompt = `Você é um analisador de currículos. Extraia exclusivamente informações presentes no texto.
 Não invente nem presuma dados ausentes. Use null para campos individuais desconhecidos.
 Use inferred=true apenas para inferências explícitas claramente sustentadas pelo texto.
