@@ -2,14 +2,28 @@
 
 Plataforma SaaS em Node.js e TypeScript para descoberta autônoma de vagas, análise de currículos e recomendação de oportunidades. Inclui fluxo completo de candidaturas, agente autônomo e UI de configuração.
 
-## Etapa 1
+```
+Fluxo esperado do agente
+1. Configuração inicial
+   
+   Usuário cadastra currículo, cargos desejados, localização, salário e preferências.
+2. Análise inteligente
+   
+   IA interpreta o currículo e constrói um perfil profissional estruturado.
+3. Busca contínua
+   
+   Agente procura vagas em múltiplas fontes, sem depender do navegador aberto.
+4. Avaliação automática
+   
+   Analisa compatibilidade, requisitos, salário, localização e senioridade.
+5. Candidatura automática
+   
+   Preenche formulários e envia candidaturas quando permitido, usando informações verdadeiras do currículo.
+6. Acompanhamento
+   
+   Registra envios comprovados, acompanha respostas e atualiza os status.
 
-- Next.js 16 com App Router e Tailwind CSS
-- vinext para Cloudflare Workers
-- Supabase Auth, PostgreSQL, Storage e RLS
-- Inngest para funções duráveis e agendamento
-- Zod para validação
-- Vitest para testes
+```
 
 ## Configuração
 
