@@ -365,7 +365,13 @@ type JobDiscoveryProvider = {
 
 export function createDiscoveryProvider(): JobDiscoveryProvider {
   const hub = createHubSearchProvider();
-  if (hub) return hub;
+  if (hub) {
+    const fallback = createFreeDiscoveryProvider();
+    return { async search(params) {
+      const results = await hub.search(params).catch(() => []);
+      return results.length ? results : fallback.search(params);
+    } };
+  }
   const brave = createBraveSearchProvider();
   if (brave) {
     return brave;

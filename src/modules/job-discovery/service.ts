@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createDiscoveryProvider } from "@/modules/job-discovery/providers/free-discovery";
+import { reportHubConversions } from "@/modules/job-discovery/providers/hub-search";
 import { Job, JobSource, JobSearchParams, jobSchema, jobSourceSchema } from "@/modules/job-discovery/schemas";
 
 function toJobRow(job: Job) {
@@ -111,7 +112,9 @@ export async function discoverJobs(
   const provider = createDiscoveryProvider();
   const jobs = await provider.search(params);
 
-  return upsertJobs(supabase, jobs);
+  const saved = await upsertJobs(supabase, jobs);
+  await reportHubConversions(jobs, saved);
+  return saved;
 }
 
 function buildJobFilterQuery(supabase: SupabaseClient, params: JobSearchParams) {
