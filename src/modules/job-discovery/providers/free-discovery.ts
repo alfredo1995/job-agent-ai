@@ -1,5 +1,6 @@
 import { Job, JobSearchParams } from "@/modules/job-discovery/schemas";
 import { createBraveSearchProvider } from "./brave-search";
+import { createHubSearchProvider } from "./hub-search";
 
 const REQUEST_TIMEOUT = 15_000;
 const RATE_LIMIT_MS = 1_000;
@@ -363,6 +364,8 @@ type JobDiscoveryProvider = {
 };
 
 export function createDiscoveryProvider(): JobDiscoveryProvider {
+  const hub = createHubSearchProvider();
+  if (hub) return hub;
   const brave = createBraveSearchProvider();
   if (brave) {
     return brave;
